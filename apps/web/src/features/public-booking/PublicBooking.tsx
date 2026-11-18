@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { useParams, useSearchParams } from 'react-router'
+import { Link, useParams, useSearchParams } from 'react-router'
 import { api, ApiError, errorMessage, publicPath, withDate } from '../../shared/api'
 import type { Availability, ConfirmedBooking, FieldErrors, Hold, Slot } from '../../shared/api'
 import { addDays, dateTab, formatDay, formatHour, formatPrice, isCalendarDate, whatsappLink } from '../../shared/format'
@@ -312,7 +312,10 @@ function BookingPage({ slug }: { slug: string }) {
                 <div className="form-stack">
                   <Notice tone="success">Pagás en efectivo al llegar a la cancha.</Notice>
                   <p className="booking-code"><span>Código de turno</span><strong>{confirmed.code}</strong></p>
-                  <Button onClick={restart}>Reservar otro turno</Button>
+                  <p className="muted">El aviso por email quedó preparado. Podés consultar tu turno desde el enlace.</p>
+                  {/^\/turno#[A-Za-z0-9._-]{1,512}$/.test(confirmed.managementPath) && <Link
+                    className="button button-primary" to={confirmed.managementPath}>Ver mi turno</Link>}
+                  <Button variant="secondary" onClick={restart}>Reservar otro turno</Button>
                 </div>
               )}
             </aside>

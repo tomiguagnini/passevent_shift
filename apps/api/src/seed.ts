@@ -17,8 +17,8 @@ try {
   await db.transaction(async (transaction) => {
     await db.query('SELECT pg_advisory_xact_lock(91164002)', { transaction });
     const [newBusiness] = await db.query<{ id: string }>(`
-      INSERT INTO businesses (slug, name, cash_enabled)
-      VALUES ('club-demo', 'Club Demo', true)
+      INSERT INTO businesses (slug, name, cash_enabled, customer_cancel_minutes)
+      VALUES ('club-demo', 'Club Demo', true, 0)
       ON CONFLICT (slug) DO NOTHING
       RETURNING id
     `, { type: QueryTypes.SELECT, transaction });

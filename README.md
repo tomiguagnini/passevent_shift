@@ -18,6 +18,12 @@ docker compose up -d --wait db
 
 Copiá `apps/api/.env.example` a `apps/api/.env`, ajustá `DATABASE_URL` si corresponde y cargá `DEMO_ADMIN_PASSWORD` con una clave local de al menos 12 caracteres.
 
+Definí también `BOOKING_LINK_SECRET` para conservar los enlaces de turno entre reinicios. Generá un valor y guardalo en el mismo archivo.
+
+```sh
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
+```
+
 ```sh
 npm run db:migrate
 npm run db:seed
@@ -51,6 +57,14 @@ npm run dev:web
 
 La disponibilidad pública y las altas o ediciones de horarios en recepción usan una ventana de 14 fechas en la zona horaria del club. Las series se mantienen semana a semana hasta que recepción las cierre. Se puede configurar el WhatsApp del club desde recepción. Para mostrar el enlace general de reclamos, definí `VITE_PASSEVENT_WHATSAPP` en `apps/web/.env` con un número internacional.
 
+### Gestión del turno
+
+- Después de confirmar, **Ver mi turno** abre la ficha privada del jugador. El email de confirmación incluye el mismo enlace, el código de turno y los datos del club, la cancha y el horario.
+- En **Configuración**, habilitá la cancelación desde el enlace y fijá la anticipación mínima. Los clubes existentes conservan la gestión por recepción hasta que activen la opción. El Club Demo se crea con cancelación habilitada hasta el inicio. Los turnos ya cobrados se gestionan en recepción.
+- En **Buscar reservas**, ingresá código, nombre, email o celular. También podés filtrar por fecha, cancha y estado. **Ver avisos** muestra el estado de los correos de esa reserva.
+
+Las confirmaciones y cancelaciones crean avisos en cola. El trabajador procesa la cola y reintenta las entregas fallidas. En desarrollo los guarda como archivos `.eml` en `apps/api/.local/mail`, o en `MAIL_PREVIEW_DIR` si se configura. En recepción figuran como **Guardado para prueba**. Para enviar por SMTP configurá `SMTP_URL`, `MAIL_FROM` y `APP_ORIGIN` con el dominio público. En producción `BOOKING_LINK_SECRET` es obligatorio.
+
 ## Pruebas
 
 Las pruebas de integración aplican las migraciones a una base PostgreSQL dedicada cuyo nombre termina en `_test`. Con Compose:
@@ -76,4 +90,4 @@ La aplicación usa la misma procedencia para la web y la API. En desarrollo Vite
 - `apps/web` contiene React, la reserva pública, la agenda y la configuración.
 - `AGENTS.md` registra la división de responsabilidades del repositorio.
 
-Quedan por desarrollar los avisos por email, la gestión del turno por enlace y las liquidaciones. La integración con Nave queda al final del plan, incluida la validación del cobro centralizado y del reporte de acreditaciones.
+Siguen las liquidaciones por club y el ensayo de operación con un club real. La integración con Nave queda al final del plan, incluida la validación del cobro centralizado y del reporte de acreditaciones.

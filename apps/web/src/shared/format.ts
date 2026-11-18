@@ -23,6 +23,11 @@ export function formatDay(date: string) {
   return fullDay.format(calendarDate(date))
 }
 
+export function formatInstantDay(date: string, timeZone: string) {
+  return new Intl.DateTimeFormat(locale, { timeZone, weekday: 'long', day: 'numeric', month: 'long' })
+    .format(new Date(date))
+}
+
 export function dateTab(date: string) {
   const value = calendarDate(date)
   return { day: shortDay.format(value).replace('.', ''), number: value.getUTCDate(), month: monthName.format(value) }

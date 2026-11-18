@@ -6,12 +6,14 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createBrowserRouter, Navigate, RouterProvider } from 'react-router'
 import { Reception } from './features/admin-calendar/Reception'
+import { ManageBooking } from './features/public-booking/ManageBooking'
 import { PublicBooking } from './features/public-booking/PublicBooking'
 import { PageShell, useTitle } from './shared/ui'
 
 const router = createBrowserRouter([
   { path: '/', element: <Navigate replace to="/club/club-demo" /> },
   { path: '/club/:slug', element: <PublicBooking /> },
+  { path: '/turno', element: <ManageBooking /> },
   { path: '/recepcion/*', element: <Reception /> },
   { path: '*', element: <NotFound /> },
 ])

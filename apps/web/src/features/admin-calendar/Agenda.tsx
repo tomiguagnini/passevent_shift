@@ -2,21 +2,18 @@ import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { adminPath, api, ApiError, errorMessage, withDate } from '../../shared/api'
 import type { AgendaBooking, AgendaData, AgendaOccupation } from '../../shared/api'
+import { BookingStatusBadge, PaymentStatusBadge } from '../../shared/booking-status'
 import { addDays, formatDay, formatHour, formatPrice, isCalendarDate } from '../../shared/format'
 import { Button, Notice } from '../../shared/ui'
 import { ConfirmAgendaAction } from './ConfirmAgendaAction'
 import type { ConfirmationAction } from './ConfirmAgendaAction'
+import { BookingNotices } from './BookingNotices'
 import { ScheduleOperation } from './ScheduleOperation'
 import type { ScheduleAction } from './ScheduleOperation'
 
-const bookingLabels = {
-  pending: { text: 'Pendiente', tone: 'warning' },
-  confirmed: { text: 'Confirmada', tone: 'success' },
-  expired: { text: 'Vencida', tone: 'muted' },
-  cancelled: { text: 'Cancelada', tone: 'muted' },
-} as const
-
-type Operation = { mode: 'schedule'; action: ScheduleAction } | { mode: 'confirm'; action: ConfirmationAction }
+type Operation = { mode: 'schedule'; action: ScheduleAction }
+  | { mode: 'confirm'; action: ConfirmationAction }
+  | { mode: 'notices'; booking: AgendaBooking }
 type ActiveOperation = Operation & { agenda: AgendaData }
 
 type AgendaItem =
@@ -164,7 +161,8 @@ export function Agenda({ businessId, onSessionExpired }: {
               </tr></thead>
               <tbody>{items.map((item) => item.type === 'booking'
                 ? <BookingRow key={item.data.bookingId} booking={item.data} timeZone={matchingAgenda.timeZone}
-                  onAction={(action) => open({ mode: 'confirm', action })} />
+                  onAction={(action) => open({ mode: 'confirm', action })}
+                  onNotices={() => open({ mode: 'notices', booking: item.data })} />
                 : <OccupationRow key={item.data.id} occupation={item.data} agenda={matchingAgenda} onAction={open} />
               )}</tbody>
             </table>
@@ -176,6 +174,8 @@ export function Agenda({ businessId, onSessionExpired }: {
       {operation?.mode === 'confirm' && <ConfirmAgendaAction action={operation.action} date={operation.agenda.date}
         timeZone={operation.agenda.timeZone} businessId={businessId} onClose={() => setOperation(undefined)}
         onSaved={saved} onSessionExpired={onSessionExpired} />}
+      {operation?.mode === 'notices' && <BookingNotices businessId={businessId} booking={operation.booking}
+        timeZone={operation.agenda.timeZone} onClose={() => setOperation(undefined)} onSessionExpired={onSessionExpired} />}
     </section>
   )
 }
@@ -193,16 +193,13 @@ function ScheduleHours({ startsAt, endsAt, timeZone }: {
   )
 }
 
-function BookingRow({ booking, timeZone, onAction }: {
+function BookingRow({ booking, timeZone, onAction, onNotices }: {
   booking: AgendaBooking
   timeZone: string
   onAction: (action: ConfirmationAction) => void
+  onNotices: () => void
 }) {
-  const status = bookingLabels[booking.bookingStatus]
   const due = booking.paymentStatus === 'cash_due' && booking.bookingStatus === 'confirmed'
-  const paid = booking.paymentStatus === 'cash_paid'
-  const payment = paid ? 'Cobrado' : due ? 'A cobrar en cancha'
-    : booking.bookingStatus === 'pending' ? 'Sin confirmar' : 'Sin cobro'
   const label = booking.customerName || `${booking.resourceName} a las ${formatHour(booking.startsAt, timeZone)}`
 
   return (
@@ -215,10 +212,10 @@ function BookingRow({ booking, timeZone, onAction }: {
         {booking.source === 'manual' && <small className="table-code">Cargada en recepción</small>}
       </td>
       <td>
-        <span className={`status-pill status-${status.tone}`}>{status.text}</span>
+        <BookingStatusBadge status={booking.bookingStatus} />
         {booking.cancellationReason && <small className="cancellation-reason">{booking.cancellationReason}</small>}
       </td>
-      <td><span className={`status-pill status-${paid ? 'success' : due ? 'warning' : 'muted'}`}>{payment}</span></td>
+      <td><PaymentStatusBadge booking={booking.bookingStatus} payment={booking.paymentStatus} /></td>
       <td className="table-money">{formatPrice(booking.priceCents)}</td>
       <td>
         <div className="agenda-row-actions">
@@ -226,6 +223,7 @@ function BookingRow({ booking, timeZone, onAction }: {
             onClick={() => onAction({ kind: 'cash', booking })}>Cobrar</Button>}
           {(booking.bookingStatus === 'confirmed' || booking.bookingStatus === 'pending') && <Button variant="plain"
             aria-label={`Cancelar turno de ${label}`} onClick={() => onAction({ kind: 'cancel', booking })}>Cancelar</Button>}
+          <Button variant="plain" aria-label={`Ver avisos de ${label}`} onClick={onNotices}>Ver avisos</Button>
         </div>
       </td>
     </tr>

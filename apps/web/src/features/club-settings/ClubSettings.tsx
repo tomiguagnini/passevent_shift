@@ -4,7 +4,7 @@ import { useBlocker } from 'react-router'
 import { adminPath, api, ApiError, errorMessage } from '../../shared/api'
 import type { Business, FieldErrors, SettingsData, SettingsResource, WeeklyRule } from '../../shared/api'
 import { formatPrice } from '../../shared/format'
-import { Button, Dialog, Field, focusFirstError, Notice } from '../../shared/ui'
+import { Button, Dialog, Field, focusFirstError, Notice, SelectField } from '../../shared/ui'
 
 const weekdays = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo']
 
@@ -12,6 +12,9 @@ interface ClubDraft {
   cashEnabled: boolean
   holdMinutes: string
   whatsapp: string
+  customerCancelEnabled: boolean
+  customerCancelValue: string
+  customerCancelUnit: 'minutes' | 'hours'
 }
 
 interface DraftRule {
@@ -32,10 +35,15 @@ interface ResourceDraft {
 let nextRuleKey = 0
 
 function settingDraft(business: Business): ClubDraft {
+  const minutes = business.customerCancelMinutes ?? null
+  const unit = minutes === null || minutes % 60 === 0 ? 'hours' : 'minutes'
   return {
     cashEnabled: business.cashEnabled,
     holdMinutes: String(business.holdMinutes),
     whatsapp: business.whatsapp ?? '',
+    customerCancelEnabled: minutes !== null,
+    customerCancelValue: minutes === null ? '2' : String(unit === 'hours' ? minutes / 60 : minutes),
+    customerCancelUnit: unit,
   }
 }
 
@@ -188,11 +196,19 @@ export function ClubSettings({ businessId, onSessionExpired }: {
     const form = event.currentTarget
     const holdMinutes = Number(draft.holdMinutes)
     const whatsapp = draft.whatsapp.trim()
+    const cancellationValue = Number(draft.customerCancelValue)
+    const cancellationUnit = draft.customerCancelUnit === 'hours' ? 60 : 1
+    const customerCancelMinutes = draft.customerCancelEnabled ? cancellationValue * cancellationUnit : null
     const errors: FieldErrors = {}
     if (!Number.isInteger(holdMinutes) || holdMinutes < 1 || holdMinutes > 60) {
       errors.holdMinutes = 'Indicá entre 1 y 60 minutos.'
     }
     if (whatsapp && !/^\+[1-9]\d{7,14}$/.test(whatsapp)) errors.whatsapp = 'Usá código de país y solo dígitos. Por ejemplo, +5491123456789.'
+    if (customerCancelMinutes !== null && (!/^\d+$/.test(draft.customerCancelValue)
+      || !Number.isInteger(customerCancelMinutes) || customerCancelMinutes < 0 || customerCancelMinutes > 10080)) {
+      errors.customerCancelMinutes = draft.customerCancelUnit === 'hours'
+        ? 'Indicá entre 0 y 168 horas completas.' : 'Indicá entre 0 y 10.080 minutos completos.'
+    }
     setClubError('')
     setClubNotice('')
     setClubFields(errors)
@@ -204,7 +220,7 @@ export function ClubSettings({ businessId, onSessionExpired }: {
     try {
       const result = await api<SettingsData>(`${path}/settings`, {
         method: 'PATCH',
-        body: { cashEnabled: draft.cashEnabled, holdMinutes, whatsapp: whatsapp || null },
+        body: { cashEnabled: draft.cashEnabled, holdMinutes, whatsapp: whatsapp || null, customerCancelMinutes },
       })
       setData((previous) => previous && { ...previous, business: result.business })
       setDraft(settingDraft(result.business))
@@ -297,6 +313,30 @@ export function ClubSettings({ businessId, onSessionExpired }: {
                 hint="Opcional. Usá el código de país y el número, sin espacios."
                 value={draft.whatsapp} error={clubFields.whatsapp}
                 onChange={(event) => setDraft({ ...draft, whatsapp: event.target.value })} />
+              <div className="cancellation-settings">
+                <h3>Cancelación por el jugador</h3>
+                <label className="checkbox-field">
+                  <input type="checkbox" name="customerCancelEnabled" checked={draft.customerCancelEnabled}
+                    onChange={(event) => setDraft({ ...draft, customerCancelEnabled: event.target.checked })} />
+                  Permitir que el jugador cancele su turno
+                </label>
+                {draft.customerCancelEnabled && (
+                  <>
+                    <div className="operation-fields">
+                      <Field id="club-cancel-advance" name="customerCancelMinutes" label="Anticipación mínima"
+                        type="number" required min={0} max={draft.customerCancelUnit === 'hours' ? 168 : 10080}
+                        step={1} value={draft.customerCancelValue} error={clubFields.customerCancelMinutes}
+                        onChange={(event) => setDraft({ ...draft, customerCancelValue: event.target.value })} />
+                      <SelectField id="club-cancel-unit" label="Unidad" value={draft.customerCancelUnit}
+                        onChange={(event) => setDraft({ ...draft, customerCancelUnit: event.target.value as ClubDraft['customerCancelUnit'] })}>
+                        <option value="hours">Horas</option>
+                        <option value="minutes">Minutos</option>
+                      </SelectField>
+                    </div>
+                    <p className="muted">Con 0, el jugador puede cancelar hasta el inicio del turno.</p>
+                  </>
+                )}
+              </div>
             </fieldset>
             <Button type="submit" busy={busy === 'club'} disabled={Boolean(busy) || !clubDirty}>Guardar ajustes</Button>
           </form>

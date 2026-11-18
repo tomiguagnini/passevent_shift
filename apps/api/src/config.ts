@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 
 const production = process.env.NODE_ENV === 'production';
@@ -21,6 +22,12 @@ if (testing && !decodeURIComponent(parsedDatabase.pathname).endsWith('_test')) {
 }
 
 const origin = process.env.APP_ORIGIN;
+const linkSecret = process.env.BOOKING_LINK_SECRET;
+if (production && !linkSecret) throw new Error('Falta BOOKING_LINK_SECRET.');
+const bookingLinkSecret = linkSecret ? Buffer.from(linkSecret, 'base64url') : randomBytes(32);
+if (linkSecret && (bookingLinkSecret.length !== 32 || bookingLinkSecret.toString('base64url') !== linkSecret)) {
+  throw new Error('BOOKING_LINK_SECRET debe contener 32 bytes en base64url sin relleno.');
+}
 
 export const config = {
   production,
@@ -28,5 +35,6 @@ export const config = {
   host: process.env.HOST ?? (production ? '0.0.0.0' : '127.0.0.1'),
   port: z.coerce.number().int().min(1).max(65535).parse(process.env.PORT ?? 3001),
   appOrigin: origin ? new URL(origin).origin : undefined,
+  bookingLinkSecret,
   trustProxyHops: z.coerce.number().int().min(0).parse(process.env.TRUST_PROXY_HOPS ?? 0),
 };

@@ -1,6 +1,7 @@
 import { QueryTypes, type Transaction } from 'sequelize';
 import { db } from '../../db.js';
 import { AppError } from '../../errors.js';
+import { enqueueBookingNotice } from '../notifications/outbox.js';
 import type { BookingStatus, PaymentStatus } from './record.js';
 
 type Operation = { businessId: string; id: string; adminId: string };
@@ -83,6 +84,7 @@ export async function cancelBooking(input: Operation, reason?: string) {
       SELECT id FROM cancelled
     `, { type: QueryTypes.SELECT, transaction, bind: { id, adminId, reason: reason || null } });
     if (!cancelled) throw new AppError(410, 'BOOKING_EXPIRED', 'La retención ya venció.');
+    if (booking.status === 'confirmed') await enqueueBookingNotice(id, 'cancelled', transaction);
     return { id, bookingStatus: 'cancelled' };
   });
 }

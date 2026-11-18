@@ -56,6 +56,8 @@ Los botones primarios usan índigo sólido. Las acciones secundarias usan borde 
 
 Las confirmaciones de cancelación y liberación usan el tono de peligro. El resto de la agenda permanece detrás del diálogo hasta aceptar o volver. Una vista previa muestra el horario y el alcance del cambio. Los conflictos identifican la fecha y la ocupación que requiere atención.
 
+El turno del jugador conserva el código destacado de la confirmación y agrupa fecha, horario y cancha en la misma tarjeta. La búsqueda de recepción mantiene un orden por reserva y apila los datos y las acciones cuando falta ancho.
+
 ## Tokens
 
 El archivo [styles.css](apps/web/src/styles.css) es la fuente canónica de variables de ejecución. Las claves de color y radio se corresponden por nombre con `--shift-*`. Las familias son `--shift-font-sans` y `--shift-font-display`, y los límites de página y separación son `--shift-page-max` y `--shift-section-gap`. El mismo archivo adapta las familias y colores principales a Tailwind 4.

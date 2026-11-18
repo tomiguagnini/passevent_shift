@@ -12,6 +12,9 @@ const businessInput = z.strictObject({
     .max(60, { error: 'Ingresá como máximo 60 minutos.' }).optional(),
   whatsapp: z.string().regex(/^\+[1-9][0-9]{7,14}$/, { error: 'Usá el formato internacional, por ejemplo +5491112345678.' })
     .nullable().optional(),
+  customerCancelMinutes: z.int({ error: 'Ingresá la anticipación en minutos enteros.' })
+    .min(0, { error: 'Ingresá al menos 0 minutos.' }).max(10_080, { error: 'Ingresá hasta 7 días (10.080 minutos).' })
+    .nullable().optional(),
 }).refine((settings) => Object.keys(settings).length > 0, { error: 'Enviá al menos un ajuste del club.' });
 
 const weeklyRuleInput = z.strictObject({
@@ -75,13 +78,18 @@ businessesRouter.patch('/:businessId/settings', requireAdmin, async (request, re
   if (!input.success) {
     throw new AppError(400, 'INVALID_CLUB_SETTINGS', 'Revisá los ajustes del club.', fieldErrors(input.error));
   }
-  const { cashEnabled, holdMinutes, whatsapp } = input.data;
+  const { cashEnabled, holdMinutes, whatsapp, customerCancelMinutes } = input.data;
   await db.query(
     `UPDATE businesses SET cash_enabled = COALESCE($cashEnabled, cash_enabled),
       hold_minutes = COALESCE($holdMinutes, hold_minutes),
-      whatsapp = CASE WHEN $hasWhatsapp THEN $whatsapp ELSE whatsapp END
+      whatsapp = CASE WHEN $hasWhatsapp THEN $whatsapp ELSE whatsapp END,
+      customer_cancel_minutes = CASE WHEN $hasCancelPolicy THEN $customerCancelMinutes ELSE customer_cancel_minutes END
       WHERE id = $businessId`,
-    { bind: { businessId, cashEnabled: cashEnabled ?? null, holdMinutes: holdMinutes ?? null, hasWhatsapp: whatsapp !== undefined, whatsapp: whatsapp ?? null } },
+    { bind: {
+      businessId, cashEnabled: cashEnabled ?? null, holdMinutes: holdMinutes ?? null,
+      hasWhatsapp: whatsapp !== undefined, whatsapp: whatsapp ?? null,
+      hasCancelPolicy: customerCancelMinutes !== undefined, customerCancelMinutes: customerCancelMinutes ?? null,
+    } },
   );
   response.json(await readClubSettings(businessId));
 });

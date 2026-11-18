@@ -3,6 +3,7 @@ import { QueryTypes, type Transaction } from 'sequelize';
 import { db } from '../../db.js';
 import { AppError } from '../../errors.js';
 import { materializeResourceFixed } from '../fixed/service.js';
+import { enqueueBookingNotice } from '../notifications/outbox.js';
 import { calendarWindow, localInterval } from '../scheduling/dates.js';
 import {
   closeExpiredHolds, isOccupancyConflict, listConflicts, lockResource,
@@ -94,6 +95,7 @@ export async function applySchedule(input: ScheduleInput) {
           transaction,
           bind: { id, code: newBookingCode(), priceCents: resource.priceCents, adminId: input.adminId, ...input.customer },
         });
+        await enqueueBookingNotice(id, 'confirmed', transaction);
       }
       return { id };
     });

@@ -4,7 +4,7 @@ import { db } from '../../db.js';
 import { AppError } from '../../errors.js';
 import { ensureBusinessFixed } from '../fixed/service.js';
 import { calendarWindow } from '../scheduling/dates.js';
-import type { BookingStatus, PaymentStatus } from './record.js';
+import { effectiveBookingStatus, type BookingStatus, type PaymentStatus } from './record.js';
 
 type AgendaRow = {
   bookingId: string;
@@ -64,8 +64,7 @@ export async function getAgenda(businessId: string, requestedDate?: string) {
     const bookings = await db.query<AgendaRow>(`
       SELECT b.id AS "bookingId", b.code, r.id AS "resourceId", r.name AS "resourceName",
           o.starts_at AS "startsAt", o.ends_at AS "endsAt", b.payment_status AS "paymentStatus",
-          CASE WHEN b.status = 'pending' AND o.expires_at <= statement_timestamp() THEN 'expired'
-              ELSE b.status END AS "bookingStatus",
+          ${effectiveBookingStatus} AS "bookingStatus",
           b.price_cents AS "priceCents", b.customer_name AS "customerName", b.source,
           b.cancellation_reason AS "cancellationReason"
       FROM resources r

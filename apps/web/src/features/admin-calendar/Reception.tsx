@@ -6,6 +6,7 @@ import type { FieldErrors, Session } from '../../shared/api'
 import { Button, Field, focusFirstError, Notice, PageShell, useTitle } from '../../shared/ui'
 import { ClubSettings } from '../club-settings/ClubSettings'
 import { Agenda } from './Agenda'
+import { BookingSearch } from './BookingSearch'
 
 export function Reception() {
   const [session, setSession] = useState<Session | null>()
@@ -15,14 +16,17 @@ export function Reception() {
   const [logoutError, setLogoutError] = useState('')
   const [params, setParams] = useSearchParams()
   const location = useLocation()
-  const settings = location.pathname.replace(/\/$/, '') === '/recepcion/configuracion'
+  const path = location.pathname.replace(/\/$/, '')
+  const settings = path === '/recepcion/configuracion'
+  const search = path === '/recepcion/buscar'
+  const heading = settings ? 'Configuración' : search ? 'Buscar reservas' : 'Agenda de recepción'
   const business = session?.businesses.find((member) => member.id === params.get('club')) ?? session?.businesses[0]
   const expire = useCallback(() => {
     setSession(null)
     setLogoutError('')
   }, [])
 
-  useTitle(!session ? 'Recepción' : settings ? 'Configuración' : 'Agenda de recepción')
+  useTitle(session ? heading : 'Recepción')
 
   useEffect(() => {
     const request = new AbortController()
@@ -74,6 +78,7 @@ export function Reception() {
   const nav = (
     <nav className="header-navigation" aria-label="Recepción">
       <NavLink className="header-link" to={`/recepcion${query}`} end>Agenda</NavLink>
+      <NavLink className="header-link" to={`/recepcion/buscar${query}`}>Buscar reservas</NavLink>
       <NavLink className="header-link" to={`/recepcion/configuracion${query}`}>Configuración</NavLink>
       <Button className="header-link" variant="plain" busy={signingOut}
         onClick={() => void signOut()}>Cerrar sesión</Button>
@@ -86,7 +91,7 @@ export function Reception() {
         <div className="page-heading admin-heading">
           <div>
             <p className="page-caption">{business?.name ?? 'Recepción'}</p>
-            <h1>{settings ? 'Configuración' : 'Agenda de recepción'}</h1>
+            <h1>{heading}</h1>
           </div>
           <div className="admin-tools">
             {session.businesses.length > 1 && (
@@ -103,6 +108,8 @@ export function Reception() {
         {logoutError && <Notice tone="error">{logoutError}</Notice>}
         {!business ? <Notice tone="warning">Tu cuenta no tiene ningún club asignado.</Notice> : settings ? (
           <ClubSettings key={business.id} businessId={business.id} onSessionExpired={expire} />
+        ) : search ? (
+          <BookingSearch key={business.id} businessId={business.id} onSessionExpired={expire} />
         ) : (
           <Agenda key={business.id} businessId={business.id} onSessionExpired={expire} />
         )}

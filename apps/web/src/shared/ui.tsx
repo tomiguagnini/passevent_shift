@@ -20,7 +20,13 @@ export function PageShell({ children, reception = false, navigation }: {
 
   return (
     <>
-      <a className="skip-link" href="#contenido">Saltar al contenido</a>
+      <a className="skip-link" href="#contenido" onClick={(event) => {
+        const content = document.getElementById('contenido')
+        if (content) {
+          event.preventDefault()
+          content.focus()
+        }
+      }}>Saltar al contenido</a>
       <header className="site-header">
         <div className="site-header-inner">
           <Link to={reception ? '/recepcion' : '/'} className="wordmark" aria-label="PassEvent Shift">

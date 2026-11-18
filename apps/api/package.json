@@ -15,6 +15,7 @@
     "express": "^5.1.0",
     "express-rate-limit": "^8.0.0",
     "luxon": "^3.7.0",
+    "nodemailer": "^10.6.0",
     "pg": "^8.16.0",
     "sequelize": "^6.37.0",
     "zod": "^4.0.0"
@@ -23,6 +24,7 @@
     "@types/express": "^5.0.0",
     "@types/luxon": "^3.7.0",
     "@types/node": "^24.0.0",
+    "@types/nodemailer": "^8.0.2",
     "@types/supertest": "^6.0.0",
     "supertest": "^7.0.0",
     "tsx": "^4.20.0",

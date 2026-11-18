@@ -9,6 +9,7 @@ export type Business = {
   cashEnabled: boolean;
   holdMinutes: number;
   whatsapp: string | null;
+  customerCancelMinutes: number | null;
 };
 
 export type WeeklyRule = {
@@ -26,7 +27,7 @@ export type ResourceSettings = {
 };
 
 export const businessColumns = `id, slug, name, time_zone AS "timeZone", cash_enabled AS "cashEnabled",
-  hold_minutes AS "holdMinutes", whatsapp`;
+  hold_minutes AS "holdMinutes", whatsapp, customer_cancel_minutes AS "customerCancelMinutes"`;
 
 export async function findBusinessBySlug(slug: string): Promise<Business | undefined> {
   const [business] = await db.query<Business>(

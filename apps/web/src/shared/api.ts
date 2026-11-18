@@ -6,6 +6,7 @@ export interface Business {
   cashEnabled: boolean
   holdMinutes: number
   whatsapp: string | null
+  customerCancelMinutes: number | null
 }
 
 export interface Slot {
@@ -41,6 +42,7 @@ export interface ConfirmedBooking extends Slot {
   bookingStatus: 'confirmed'
   paymentStatus: 'cash_due'
   priceCents: number
+  managementPath: string
 }
 
 export interface Session {
@@ -48,17 +50,61 @@ export interface Session {
   businesses: { id: string; slug: string; name: string }[]
 }
 
+export type BookingStatus = 'pending' | 'confirmed' | 'expired' | 'cancelled'
+export type PaymentStatus = 'awaiting_method' | 'cash_due' | 'cash_paid'
+
 export interface AgendaBooking extends Slot {
   bookingId: string
   code: string | null
   resourceId: string
   resourceName: string
-  bookingStatus: 'pending' | 'confirmed' | 'expired' | 'cancelled'
-  paymentStatus: 'awaiting_method' | 'cash_due' | 'cash_paid' | null
+  bookingStatus: BookingStatus
+  paymentStatus: PaymentStatus | null
   priceCents: number
   customerName: string | null
   cancellationReason?: string | null
   source?: 'web' | 'manual'
+}
+
+export interface ManagedBooking extends Slot {
+  code: string
+  businessSlug: string
+  businessName: string
+  resourceName: string
+  timeZone: string
+  bookingStatus: BookingStatus
+  paymentStatus: PaymentStatus | null
+  priceCents: number
+  cancellation: {
+    allowed: boolean
+    cutoffAt: string | null
+    reason: 'disabled' | 'deadline' | 'paid' | 'cancelled' | null
+  }
+  whatsapp: string | null
+}
+
+export interface SearchBooking extends AgendaBooking {
+  date: string
+  timeZone: string
+  customerEmail: string | null
+  customerPhone: string | null
+}
+
+export interface SearchBookingsResult {
+  bookings: SearchBooking[]
+  total: number
+  page: number
+  pageSize: number
+}
+
+export interface BookingNotice {
+  id: string
+  kind: 'confirmed' | 'cancelled'
+  status: 'pending' | 'sending' | 'sent' | 'failed'
+  attempts: number
+  createdAt: string
+  sentAt: string | null
+  deliveryChannel: 'preview' | 'smtp' | null
 }
 
 interface AgendaOccupationBase extends Slot {

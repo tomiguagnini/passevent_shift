@@ -3,7 +3,9 @@ import { QueryTypes, type Transaction } from 'sequelize';
 import { db } from '../../db.js';
 import { AppError } from '../../errors.js';
 import { getBookableSlot } from '../availability/service.js';
+import { bookingManagementPath } from '../booking-access/token.js';
 import { materializeResourceFixed } from '../fixed/service.js';
+import { enqueueBookingNotice } from '../notifications/outbox.js';
 import { closeExpiredHolds, isOccupancyConflict, lockResource } from '../scheduling/occupancy.js';
 import { newBookingCode, type BookingStatus, type Customer } from './record.js';
 
@@ -108,6 +110,7 @@ function confirmation(bookingId: string, hold: StoredHold) {
   return {
     bookingId, code: hold.code, bookingStatus: 'confirmed' as const, paymentStatus: 'cash_due' as const,
     startsAt: hold.startsAt.toISOString(), endsAt: hold.endsAt.toISOString(), priceCents: hold.priceCents,
+    managementPath: bookingManagementPath(bookingId),
   };
 }
 
@@ -146,6 +149,7 @@ export async function confirmCash(access: HoldAccess, customer: Customer) {
     `, { type: QueryTypes.SELECT, transaction, bind: { bookingId, ...customer } });
 
     if (!confirmed) throw holdExpired();
+    await enqueueBookingNotice(bookingId, 'confirmed', transaction);
     return confirmation(bookingId, hold);
   });
 }
