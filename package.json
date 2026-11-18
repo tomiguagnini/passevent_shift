@@ -1,0 +1,16 @@
+{
+  "name": "passevent-shift",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": ["apps/api", "apps/web"],
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "dev:api": "npm run dev -w @passevent/api",
+    "dev:web": "npm run dev -w @passevent/web",
+    "build": "npm run build --workspaces",
+    "typecheck": "npm run typecheck --workspaces",
+    "db:migrate": "npm run db:migrate -w @passevent/api",
+    "db:seed": "npm run db:seed -w @passevent/api",
+    "test": "npm run test -w @passevent/api"
+  }
+}

@@ -1,0 +1,366 @@
+import { useEffect, useRef, useState } from 'react'
+import type { FormEvent } from 'react'
+import { useParams, useSearchParams } from 'react-router'
+import { api, ApiError, errorMessage, publicPath, withDate } from '../../shared/api'
+import type { Availability, ConfirmedBooking, FieldErrors, Hold, Slot } from '../../shared/api'
+import { addDays, dateTab, formatDay, formatHour, formatPrice, isCalendarDate, whatsappLink } from '../../shared/format'
+import { Button, Field, focusFirstError, Notice, PageShell, useTitle } from '../../shared/ui'
+
+interface Selection {
+  resourceId: string
+  resourceName: string
+  date: string
+  slot: Slot
+}
+
+const emptyContact = { name: '', phone: '', email: '' }
+
+export function PublicBooking() {
+  const { slug } = useParams()
+  return <BookingPage key={slug} slug={slug ?? ''} />
+}
+
+function BookingPage({ slug }: { slug: string }) {
+  const [params, setParams] = useSearchParams()
+  const rawDate = params.get('fecha')
+  const date = rawDate && isCalendarDate(rawDate) ? rawDate : null
+  const path = publicPath(slug)
+  const [availability, setAvailability] = useState<Availability>()
+  const [loadError, setLoadError] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [refresh, setRefresh] = useState(0)
+  const [selection, setSelection] = useState<Selection>()
+  const [hold, setHold] = useState<Hold>()
+  const [confirmed, setConfirmed] = useState<ConfirmedBooking>()
+  const [action, setAction] = useState<'hold' | 'confirm' | 'release'>()
+  const [contact, setContact] = useState(emptyContact)
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
+  const [bookingError, setBookingError] = useState('')
+  const [now, setNow] = useState(Date.now)
+  const summaryTitle = useRef<HTMLHeadingElement>(null)
+  const daysTitle = useRef<HTMLHeadingElement>(null)
+
+  useTitle(availability?.business.name || 'Reservar cancha')
+
+  useEffect(() => {
+    const request = new AbortController()
+    setLoadError('')
+    setLoading(true)
+    api<Availability>(withDate(`${path}/availability`, date), { signal: request.signal })
+      .then(setAvailability)
+      .catch((error: unknown) => {
+        if (!request.signal.aborted) setLoadError(errorMessage(error))
+      })
+      .finally(() => {
+        if (!request.signal.aborted) setLoading(false)
+      })
+    return () => request.abort()
+  }, [date, path, refresh])
+
+  useEffect(() => {
+    if (!hold || confirmed) return
+    const timer = window.setInterval(() => setNow(Date.now()), 500)
+    return () => window.clearInterval(timer)
+  }, [hold, confirmed])
+
+  useEffect(() => {
+    if (hold || confirmed) summaryTitle.current?.focus()
+  }, [hold, confirmed])
+
+  const timeZone = availability?.business.timeZone ?? 'America/Argentina/Buenos_Aires'
+  const whatsapp = whatsappLink(availability?.business.whatsapp)
+  const remaining = hold ? Math.max(0, Math.ceil((Date.parse(hold.expiresAt) - now) / 1000)) : 0
+  const countdown = `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`
+
+  async function takeSlot(choice: Selection) {
+    if (action || hold || confirmed) return
+    setAction('hold')
+    setSelection(choice)
+    setBookingError('')
+    setFieldErrors({})
+
+    try {
+      const result = await api<Hold>(`${path}/holds`, {
+        method: 'POST',
+        body: { resourceId: choice.resourceId, startsAt: choice.slot.startsAt },
+      })
+      setNow(Date.now())
+      setHold(result)
+    } catch (error) {
+      setSelection(undefined)
+      setBookingError(errorMessage(error))
+      if (error instanceof ApiError && error.status === 409) setRefresh((value) => value + 1)
+      summaryTitle.current?.focus()
+    } finally {
+      setAction(undefined)
+    }
+  }
+
+  async function confirmCash(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!hold || action || confirmed) return
+    const form = event.currentTarget
+    const customer = {
+      name: contact.name.trim(),
+      phone: contact.phone.trim(),
+      email: contact.email.trim(),
+    }
+    const errors: FieldErrors = {}
+    if (customer.name.length < 2) errors.name = 'Ingresá el nombre del titular.'
+    if (!/^\+?[\d(). -]+$/.test(customer.phone) || !/^\d{7,15}$/.test(customer.phone.replace(/\D/g, ''))) {
+      errors.phone = 'Ingresá entre 7 y 15 dígitos, con código de área.'
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email)) errors.email = 'Ingresá un email válido.'
+    setFieldErrors(errors)
+    setBookingError('')
+    if (Object.keys(errors).length) {
+      focusFirstError(form, errors)
+      return
+    }
+
+    setAction('confirm')
+    try {
+      const result = await api<ConfirmedBooking>(`${path}/holds/${hold.bookingId}/cash`, {
+        method: 'POST',
+        token: hold.token,
+        body: customer,
+      })
+      setHold(undefined)
+      setConfirmed(result)
+      setContact(emptyContact)
+      setRefresh((value) => value + 1)
+    } catch (error) {
+      setBookingError(errorMessage(error))
+      if (error instanceof ApiError && error.fieldErrors) {
+        setFieldErrors(error.fieldErrors)
+        focusFirstError(form, error.fieldErrors)
+      }
+      if (error instanceof ApiError && error.code === 'HOLD_EXPIRED') {
+        setHold(undefined)
+        setSelection(undefined)
+        setRefresh((value) => value + 1)
+        summaryTitle.current?.focus()
+      }
+    } finally {
+      setAction(undefined)
+    }
+  }
+
+  async function releaseHold() {
+    if (!hold || action) return
+    setAction('release')
+    setBookingError('')
+    try {
+      await api(`${path}/holds/${hold.bookingId}`, { method: 'DELETE', token: hold.token })
+      setHold(undefined)
+      setSelection(undefined)
+      setFieldErrors({})
+      setRefresh((value) => value + 1)
+      daysTitle.current?.focus()
+    } catch (error) {
+      setBookingError(errorMessage(error))
+    } finally {
+      setAction(undefined)
+    }
+  }
+
+  function chooseDate(next: string) {
+    if (action || hold || confirmed) return
+    setBookingError('')
+    setParams((current) => {
+      const nextParams = new URLSearchParams(current)
+      nextParams.set('fecha', next)
+      return nextParams
+    })
+  }
+
+  function restart() {
+    setConfirmed(undefined)
+    setSelection(undefined)
+    setFieldErrors({})
+    setBookingError('')
+    setRefresh((value) => value + 1)
+    daysTitle.current?.focus()
+  }
+
+  const resources = availability?.resources ?? []
+  const hasSlots = resources.some((resource) => resource.slots.length)
+  const changingDate = date !== null && date !== availability?.date
+  const slotListBusy = loading || changingDate
+  const business = availability?.business
+  const reservation = confirmed ?? hold
+  const summarySlot = reservation ?? selection?.slot
+
+  return (
+    <PageShell>
+      <main className="page public-page" id="contenido" tabIndex={-1}>
+        <div className="page-heading">
+          <div>
+            {business && <p className="page-caption">{business.name}</p>}
+            <h1>Reservá tu cancha</h1>
+          </div>
+          {whatsapp && <a className="button button-secondary" href={whatsapp} target="_blank" rel="noreferrer">
+            Consultar al club por WhatsApp
+          </a>}
+        </div>
+
+        {loadError && <Notice tone="error">
+          <span>{loadError}</span>
+          <div className="inline-actions">
+            <Button variant="secondary" onClick={() => setRefresh((value) => value + 1)}>Reintentar</Button>
+            {date && <Button variant="plain" onClick={() => setParams({})}>Ver hoy</Button>}
+          </div>
+        </Notice>}
+        {!availability && loading && <div className="loading-panel"><Notice>Cargando horarios…</Notice></div>}
+
+        {availability && (
+          <div className="booking-layout">
+            <section className="schedule" aria-labelledby="fecha-titulo">
+              <div className="section-heading">
+                <h2 id="fecha-titulo" tabIndex={-1} ref={daysTitle}>Elegí un día</h2>
+                <p className="calendar-caption">{formatDay(availability.date)}</p>
+              </div>
+              <DayButtons availability={availability} selected={date ?? availability.date}
+                disabled={Boolean(action || hold || confirmed)} onChange={chooseDate} />
+
+              <section className="court-section" aria-labelledby="horarios-titulo" aria-busy={slotListBusy}>
+                <h2 id="horarios-titulo">Horarios disponibles</h2>
+                {slotListBusy && <Notice>Cargando horarios…</Notice>}
+                {!slotListBusy && !loadError && !hasSlots && <Notice>No quedan horarios para este día. Elegí otra fecha.</Notice>}
+                {!business?.cashEnabled && <Notice tone="warning">
+                  La reserva desde esta página requiere que el club habilite el pago en cancha.
+                </Notice>}
+                {!slotListBusy && !loadError && hasSlots && (
+                  <div className="court-grid">
+                    {resources.map((resource) => (
+                      <article className="court-card" key={resource.id}>
+                        <div className="court-header">
+                          <h3>{resource.name}</h3>
+                          <span>{resource.durationMinutes} min</span>
+                        </div>
+                        <div className="court-body">
+                          <p className="price-label">{formatPrice(resource.priceCents)} <span>por turno</span></p>
+                          {resource.slots.length > 0 ? (
+                            <ul className="slot-list">
+                              {resource.slots.map((slot) => {
+                                const selected = selection?.resourceId === resource.id && selection.slot.startsAt === slot.startsAt
+                                const start = formatHour(slot.startsAt, timeZone)
+                                return (
+                                  <li key={slot.startsAt}>
+                                    <button className="slot-button" type="button" aria-pressed={selected}
+                                      aria-label={`${resource.name}, ${start}, ${formatPrice(resource.priceCents)}`}
+                                      disabled={Boolean(!business?.cashEnabled || action || hold || confirmed)}
+                                      onClick={() => void takeSlot({
+                                        resourceId: resource.id,
+                                        resourceName: resource.name,
+                                        date: availability.date,
+                                        slot,
+                                      })}>
+                                      <span>{start}</span><span aria-hidden="true">↗</span>
+                                    </button>
+                                  </li>
+                                )
+                              })}
+                            </ul>
+                          ) : <p className="muted">Sin horarios libres.</p>}
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </section>
+
+            <aside className="summary panel" aria-labelledby="turno-titulo">
+              <h2 id="turno-titulo" ref={summaryTitle} tabIndex={-1}>
+                {confirmed ? 'Reserva confirmada' : 'Tu turno'}
+              </h2>
+              {!selection && <p className="muted">Elegí un horario para reservarlo.</p>}
+              {action === 'hold' && <Notice>Guardando el horario…</Notice>}
+              {bookingError && <Notice tone="error">{bookingError}</Notice>}
+              {selection && summarySlot && (
+                <div className="reservation-details">
+                  <strong>{selection.resourceName}</strong>
+                  <span>{formatDay(selection.date)}</span>
+                  <span>{formatHour(summarySlot.startsAt, timeZone)} a {formatHour(summarySlot.endsAt, timeZone)}</span>
+                  {reservation && <span className="summary-price">{formatPrice(reservation.priceCents)}</span>}
+                </div>
+              )}
+              {hold && (
+                <>
+                  {remaining > 0 ? <p className="hold-timer">
+                    Tiempo para confirmar <strong role="timer" aria-live="off">{countdown}</strong>
+                  </p> : <Notice tone="warning">Terminó el tiempo de espera de este turno. Si intentaste confirmar, podés consultar el resultado volviendo a confirmar.</Notice>}
+                  <form noValidate className="form-stack" onSubmit={(event) => void confirmCash(event)}>
+                    <Field id="booking-name" name="name" label="Nombre y apellido" required autoComplete="name"
+                      value={contact.name} error={fieldErrors.name} maxLength={100}
+                      onChange={(event) => setContact({ ...contact, name: event.target.value })} />
+                    <Field id="booking-phone" name="phone" label="Celular" required type="tel" autoComplete="tel"
+                      value={contact.phone} error={fieldErrors.phone} maxLength={40}
+                      onChange={(event) => setContact({ ...contact, phone: event.target.value })} />
+                    <Field id="booking-email" name="email" label="Email" required type="email" autoComplete="email"
+                      value={contact.email} error={fieldErrors.email} maxLength={254}
+                      onChange={(event) => setContact({ ...contact, email: event.target.value })} />
+                    <p className="muted">Pagás en efectivo al llegar a la cancha.</p>
+                    <Button type="submit" busy={action === 'confirm'} disabled={Boolean(action)}>Confirmar en efectivo</Button>
+                    <Button variant="plain" busy={action === 'release'} disabled={Boolean(action)}
+                      onClick={() => void releaseHold()}>Elegir otro horario</Button>
+                  </form>
+                </>
+              )}
+              {confirmed && (
+                <div className="form-stack">
+                  <Notice tone="success">Pagás en efectivo al llegar a la cancha.</Notice>
+                  <p className="booking-code"><span>Código de turno</span><strong>{confirmed.code}</strong></p>
+                  <Button onClick={restart}>Reservar otro turno</Button>
+                </div>
+              )}
+            </aside>
+          </div>
+        )}
+      </main>
+    </PageShell>
+  )
+}
+
+function DayButtons({ availability, selected, disabled, onChange }: {
+  availability: Availability
+  selected: string
+  disabled: boolean
+  onChange: (date: string) => void
+}) {
+  const { today, lastDate } = availability
+  const firstOfSecondWeek = addDays(today, 7)
+  const start = selected >= firstOfSecondWeek && lastDate >= firstOfSecondWeek ? firstOfSecondWeek : today
+  const previous = start !== today
+  const next = !previous && lastDate >= firstOfSecondWeek
+  const days = Array.from({ length: 7 }, (_, offset) => addDays(start, offset)).filter((day) => day <= lastDate)
+
+  return (
+    <div className="day-selector">
+      <div className="day-actions">
+        <span>{dateTab(days[0]).number} {dateTab(days[0]).month} – {dateTab(days[days.length - 1]).number} {dateTab(days[days.length - 1]).month}</span>
+        <div className="day-arrows">
+          <Button className="arrow-button" variant="plain" aria-label="Semana anterior"
+            disabled={disabled || !previous} onClick={() => onChange(today)}>←</Button>
+          <Button className="arrow-button" variant="plain" aria-label="Semana siguiente"
+            disabled={disabled || !next} onClick={() => onChange(firstOfSecondWeek)}>→</Button>
+        </div>
+      </div>
+      <ul className="day-row">
+        {days.map((day) => {
+          const tab = dateTab(day)
+          return (
+            <li key={day}>
+              <button type="button" className="day-button" disabled={disabled}
+                onClick={() => onChange(day)} aria-pressed={day === selected}
+                aria-label={day === today ? `Hoy, ${formatDay(day)}` : formatDay(day)}>
+                <span>{day === today ? 'Hoy' : tab.day}</span><strong>{tab.number}</strong>
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
