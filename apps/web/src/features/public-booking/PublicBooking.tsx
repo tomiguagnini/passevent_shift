@@ -135,7 +135,7 @@ function BookingPage({ slug }: { slug: string }) {
         setFieldErrors(error.fieldErrors)
         focusFirstError(form, error.fieldErrors)
       }
-      if (error instanceof ApiError && error.code === 'HOLD_EXPIRED') {
+      if (error instanceof ApiError && (error.code === 'HOLD_EXPIRED' || error.code === 'HOLD_CANCELLED')) {
         setHold(undefined)
         setSelection(undefined)
         setRefresh((value) => value + 1)

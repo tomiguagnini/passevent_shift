@@ -257,6 +257,8 @@ button:disabled, select:disabled, input:disabled { cursor: not-allowed; }
 }
 .button-primary { background: var(--shift-primary); color: var(--shift-surface); }
 .button-primary:hover:not(:disabled) { background: var(--shift-primary-hover); }
+.button-danger { background: var(--shift-danger); color: var(--shift-surface); }
+.button-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--shift-danger) 85%, var(--shift-ink)); }
 .button-secondary { background: var(--shift-surface); border-color: var(--shift-line); }
 .button-secondary:hover:not(:disabled), .button-plain:hover:not(:disabled) {
   background: var(--shift-soft);
@@ -453,7 +455,7 @@ button:disabled, select:disabled, input:disabled { cursor: not-allowed; }
 .summary .form-stack > .button { justify-self: stretch; }
 .field { min-width: 0; display: grid; gap: 0.3rem; }
 .field label, .compact-field { color: var(--shift-ink); font-size: 0.82rem; font-weight: 650; }
-.field input, .compact-field input, .compact-field select {
+.field input, .field select, .compact-field input, .compact-field select {
   display: block;
   min-width: 0;
   width: 100%;
@@ -466,9 +468,9 @@ button:disabled, select:disabled, input:disabled { cursor: not-allowed; }
   font-size: 1rem;
   font-weight: 450;
 }
-.field input:hover:not(:disabled), .compact-field input:hover:not(:disabled),
+.field input:hover:not(:disabled), .field select:hover:not(:disabled), .compact-field input:hover:not(:disabled),
 .compact-field select:hover:not(:disabled) { border-color: var(--shift-primary); }
-.field input[aria-invalid="true"] { border-color: var(--shift-danger); }
+.field :is(input, select)[aria-invalid="true"] { border-color: var(--shift-danger); }
 .field-error { color: var(--shift-danger); }
 .field :is(.field-error, .muted) { font-size: 0.76rem; }
 input[type="checkbox"] { accent-color: var(--shift-primary); }
@@ -497,11 +499,56 @@ tr:last-child td { border-bottom: 0; }
 tbody tr:nth-child(even) { background: var(--shift-background); }
 .table-time strong { display: block; color: var(--shift-header); font-family: var(--shift-font-display); font-size: 1.35rem; }
 .table-time span, .table-code { display: block; color: var(--shift-muted); font-size: 0.72rem; }
-.table-time, .table-code, td:last-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.table-time, .table-code, .table-money { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .status-pill { display: inline-block; padding: 0.22rem 0.41rem; border-radius: var(--shift-sm); font-size: 0.74rem; font-weight: 650; white-space: nowrap; }
 .status-success { background: var(--shift-success-surface); color: var(--shift-success); }
 .status-warning { background: var(--shift-warning-surface); color: var(--shift-warning); }
 .status-muted { background: var(--shift-soft); color: var(--shift-muted); }
+
+.agenda-operations, .agenda-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.38rem; }
+.agenda-operations { gap: 0.55rem; }
+.agenda-operations p { flex-basis: 100%; font-size: 0.82rem; }
+.agenda-table { min-width: 52rem; }
+.agenda-row-actions { min-width: 8.6rem; }
+.agenda-row-actions .button { padding-inline: 0.58rem; }
+.agenda-scroll-help { display: none; font-size: 0.78rem; }
+.agenda-scroll-help + .table-scroll { margin-top: 0.36rem; }
+.cancellation-reason { display: block; margin-top: 0.35rem; color: var(--shift-muted); max-width: 12rem; overflow-wrap: anywhere; }
+
+.shift-dialog {
+  width: min(calc(100% - 1.5rem), 34rem);
+  max-height: calc(100dvh - 1.5rem);
+  margin: auto;
+  overflow: auto;
+  color: var(--shift-ink);
+  scrollbar-gutter: stable;
+}
+.shift-dialog::backdrop { background: color-mix(in srgb, var(--shift-header) 57%, transparent); }
+.operation-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.84rem; }
+.operation-hint { align-self: end; padding-block: 0.5rem; }
+.operation-summary {
+  display: grid;
+  gap: 0.42rem;
+  padding: 0.8rem;
+  background: var(--shift-background);
+  border: 1px solid var(--shift-line);
+  border-radius: var(--shift-sm);
+}
+.operation-summary div { display: grid; grid-template-columns: minmax(5.5rem, 0.6fr) minmax(0, 1fr); gap: 0.5rem; }
+.operation-summary dt { color: var(--shift-muted); font-size: 0.82rem; }
+.operation-summary dd { font-weight: 600; overflow-wrap: anywhere; }
+.operation-feedback { margin-block: 0.85rem; }
+.conflict-list {
+  max-height: min(13rem, 30dvh);
+  overflow: auto;
+  margin-top: 0.55rem;
+  border: 1px solid var(--shift-line);
+  border-radius: var(--shift-sm);
+}
+.conflict-list li { padding: 0.5rem 0.75rem; overflow-wrap: anywhere; }
+.conflict-list li + li { border-top: 1px solid var(--shift-line); }
+.conflict-list strong, .conflict-list span { display: block; font-size: 0.82rem; }
+.conflict-list span { color: var(--shift-muted); }
 
 .settings-layout { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 1.1rem; align-items: start; }
 .checkbox-field { display: flex; align-items: center; gap: 0.5rem; min-height: 44px; cursor: pointer; color: var(--shift-ink); }
@@ -520,9 +567,10 @@ tbody tr:nth-child(even) { background: var(--shift-background); }
 .weekday-rules > .button { justify-self: start; }
 .rule-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto; gap: 0.32rem; }
 .rule-row .button { align-self: start; margin-top: 1.54rem; padding-inline: 0.56rem; }
-.discard-dialog { max-width: min(calc(100% - 2rem), 25rem); margin: auto; }
-.discard-dialog::backdrop { background: #17214080; }
-.discard-dialog > p { margin-bottom: 1rem; }
+
+@media (max-width: 920px) {
+  .agenda-scroll-help { display: block; }
+}
 
 @media (max-width: 760px) {
   .site-header-inner, .site-footer, .page { width: calc(100% - 2rem); }
@@ -538,7 +586,7 @@ tbody tr:nth-child(even) { background: var(--shift-background); }
   .site-header-inner:not(:has(.header-navigation)) { flex-direction: row; align-items: center; justify-content: space-between; }
   .header-navigation { gap: 0.2rem; }
   .site-header .header-link { min-height: 44px; padding-inline: 0.42rem; }
-  .weekly-rules, .resource-fields { grid-template-columns: minmax(0, 1fr); }
+  .weekly-rules, .resource-fields, .operation-fields { grid-template-columns: minmax(0, 1fr); }
   .summary { width: 100%; }
   .court-grid { gap: 0.65rem; }
   .day-selector { padding-inline: 0.38rem; }

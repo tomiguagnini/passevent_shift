@@ -6,6 +6,7 @@ export class AppError extends Error {
     readonly code: string,
     message: string,
     readonly fieldErrors?: Record<string, string>,
+    readonly details?: Record<string, unknown>,
   ) {
     super(message);
   }
@@ -19,7 +20,7 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, _req, res, nex
 
   if (error instanceof AppError) {
     res.status(error.status).json({
-      error: { code: error.code, message: error.message, fieldErrors: error.fieldErrors },
+      error: { code: error.code, message: error.message, fieldErrors: error.fieldErrors, details: error.details },
     });
     return;
   }

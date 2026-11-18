@@ -3,16 +3,11 @@ import { QueryTypes, type Transaction } from 'sequelize';
 import { db } from '../../db.js';
 import { AppError } from '../../errors.js';
 import { getBookableSlot } from '../availability/service.js';
+import { materializeResourceFixed } from '../fixed/service.js';
+import { closeExpiredHolds, isOccupancyConflict, lockResource } from '../scheduling/occupancy.js';
+import { newBookingCode, type BookingStatus, type Customer } from './record.js';
 
-type Interval = {
-  startsAt: string;
-  endsAt: string;
-};
-
-type ExpiringSlot = Interval & { resourceId: string };
-type Customer = { name: string; phone: string; email: string };
 type HoldAccess = { slug: string; bookingId: string; token: string };
-type BookingStatus = 'pending' | 'confirmed' | 'expired' | 'cancelled';
 
 type StoredHold = {
   code: string;
@@ -27,38 +22,6 @@ function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
 
-async function closeExpiredHolds(transaction?: Transaction, slot?: ExpiringSlot): Promise<number> {
-  // Creation waits for every overlapping hold. Background cleanup skips rows held by another transaction.
-  const overlap = slot ? 'AND o.resource_id = $resourceId AND o.starts_at < $endsAt AND o.ends_at > $startsAt' : '';
-  const limit = slot ? '' : 'LIMIT 500';
-  const lock = slot ? 'FOR UPDATE' : 'FOR UPDATE SKIP LOCKED';
-  const [result] = await db.query<{ count: number }>(`
-    WITH candidates AS (
-      SELECT o.id
-      FROM occupancies o
-      WHERE o.kind = 'booking' AND o.active AND o.expires_at <= clock_timestamp() ${overlap}
-      ORDER BY o.id ${limit} ${lock}
-    ), closed AS (
-      UPDATE occupancies o SET active = false
-      FROM candidates c WHERE o.id = c.id
-      RETURNING o.id
-    ), expired AS (
-      UPDATE bookings b SET status = 'expired'
-      FROM closed c WHERE b.id = c.id AND b.status = 'pending'
-      RETURNING b.id
-    )
-    SELECT count(*)::int AS count FROM expired
-  `, {
-    type: QueryTypes.SELECT,
-    transaction,
-    bind: slot ? {
-      resourceId: slot.resourceId, startsAt: slot.startsAt, endsAt: slot.endsAt,
-    } : undefined,
-  });
-
-  return result.count;
-}
-
 export function expireHolds(): Promise<number> {
   return closeExpiredHolds();
 }
@@ -66,16 +29,14 @@ export function expireHolds(): Promise<number> {
 export async function createHold(input: { slug: string; resourceId: string; startsAt: string }) {
   const bookingId = randomUUID();
   const token = randomBytes(32).toString('base64url');
-  const code = `PS-${randomBytes(8).toString('hex').toUpperCase()}`;
+  const code = newBookingCode();
 
   try {
     return await db.transaction(async (transaction) => {
-      // Same-court inserts wait in order instead of competing for tuple locks in the exclusion index.
-      await db.query('SELECT pg_advisory_xact_lock(hashtextextended($resourceId::uuid::text, 135672))', {
-        type: QueryTypes.SELECT, transaction, bind: { resourceId: input.resourceId },
-      });
+      await lockResource(input.resourceId, transaction);
       const slot = await getBookableSlot(input, transaction);
       if (!slot.cashEnabled) throw cashDisabled();
+      await materializeResourceFixed(slot.resourceId, slot.timeZone, transaction);
       await closeExpiredHolds(transaction, slot);
 
       const [hold] = await db.query<{ expiresAt: Date }>(`
@@ -106,9 +67,7 @@ export async function createHold(input: { slug: string; resourceId: string; star
       };
     });
   } catch (error) {
-    const databaseError = error as { original?: { code?: string; constraint?: string } };
-    if (databaseError.original?.code === '23P01'
-      && databaseError.original.constraint === 'occupancies_no_overlap') {
+    if (isOccupancyConflict(error)) {
       throw new AppError(409, 'SLOT_TAKEN', 'Ese horario ya está ocupado. Elegí otro de los disponibles.');
     }
     throw error;
@@ -166,7 +125,7 @@ export async function confirmCash(access: HoldAccess, customer: Customer) {
     const { hold, cashEnabled } = await lockHold(access, transaction);
     if (hold.status === 'confirmed') return confirmation(bookingId, hold);
     if (hold.status === 'cancelled') {
-      throw new AppError(409, 'HOLD_CANCELLED', 'Ya liberaste este turno. Elegí un turno disponible.');
+      throw new AppError(409, 'HOLD_CANCELLED', 'El turno fue cancelado. Elegí un horario disponible.');
     }
     if (hold.status === 'expired' || hold.deadlinePassed) throw holdExpired();
     if (!cashEnabled) throw cashDisabled();
@@ -203,7 +162,8 @@ export async function releaseHold(access: HoldAccess): Promise<void> {
         RETURNING id, expires_at
       )
       UPDATE bookings b
-      SET status = CASE WHEN c.expires_at <= clock_timestamp() THEN 'expired' ELSE 'cancelled' END
+      SET status = CASE WHEN c.expires_at <= statement_timestamp() THEN 'expired' ELSE 'cancelled' END,
+          cancelled_at = CASE WHEN c.expires_at > statement_timestamp() THEN statement_timestamp() END
       FROM closed c WHERE b.id = c.id AND b.status = 'pending'
     `, { transaction, bind: { bookingId: access.bookingId } });
   });

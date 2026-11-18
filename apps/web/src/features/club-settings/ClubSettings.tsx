@@ -4,7 +4,7 @@ import { useBlocker } from 'react-router'
 import { adminPath, api, ApiError, errorMessage } from '../../shared/api'
 import type { Business, FieldErrors, SettingsData, SettingsResource, WeeklyRule } from '../../shared/api'
 import { formatPrice } from '../../shared/format'
-import { Button, Field, focusFirstError, Notice } from '../../shared/ui'
+import { Button, Dialog, Field, focusFirstError, Notice } from '../../shared/ui'
 
 const weekdays = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo']
 
@@ -404,23 +404,15 @@ function DiscardDialog({ onContinue, onDiscard, saving }: {
   onDiscard: () => void
   saving: boolean
 }) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  const keepEditing = useRef<HTMLButtonElement>(null)
-  useEffect(() => {
-    const element = dialog.current
-    element?.showModal()
-    keepEditing.current?.focus()
-    return () => element?.close()
-  }, [])
   return (
-    <dialog ref={dialog} className="panel discard-dialog" aria-labelledby="descartar-titulo"
-      aria-describedby="descartar-texto" onCancel={(event) => { event.preventDefault(); onContinue() }}>
-      <h2 id="descartar-titulo">{saving ? 'Guardado en curso' : '¿Salir sin guardar?'}</h2>
-      <p id="descartar-texto">{saving ? 'Esperá a que termine el guardado.' : 'Vas a perder los cambios de esta edición.'}</p>
-      <div className="inline-actions">
-        <button ref={keepEditing} type="button" className="button button-primary" onClick={onContinue}>Seguir en esta página</button>
-        {!saving && <Button variant="secondary" onClick={onDiscard}>Salir sin guardar</Button>}
+    <Dialog title={saving ? 'Guardado en curso' : '¿Salir sin guardar?'} describedBy="descartar-texto" onDismiss={onContinue}>
+      <div className="form-stack">
+        <p id="descartar-texto">{saving ? 'Esperá a que termine el guardado.' : 'Vas a perder los cambios de esta edición.'}</p>
+        <div className="inline-actions">
+          <Button variant="secondary" data-initial-focus onClick={onContinue}>Seguir en esta página</Button>
+          {!saving && <Button variant="danger" onClick={onDiscard}>Salir sin guardar</Button>}
+        </div>
       </div>
-    </dialog>
+    </Dialog>
   )
 }

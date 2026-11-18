@@ -13,7 +13,7 @@ export interface Slot {
   endsAt: string
 }
 
-interface ResourceBase {
+export interface ResourceBase {
   id: string
   name: string
   durationMinutes: number
@@ -54,15 +54,39 @@ export interface AgendaBooking extends Slot {
   resourceId: string
   resourceName: string
   bookingStatus: 'pending' | 'confirmed' | 'expired' | 'cancelled'
-  paymentStatus: 'awaiting_method' | 'cash_due' | null
+  paymentStatus: 'awaiting_method' | 'cash_due' | 'cash_paid' | null
   priceCents: number
   customerName: string | null
+  cancellationReason?: string | null
+  source?: 'web' | 'manual'
 }
+
+interface AgendaOccupationBase extends Slot {
+  id: string
+  resourceId: string
+  resourceName: string
+  title: string
+}
+
+export type AgendaOccupation = AgendaOccupationBase & (
+  | { kind: 'block' }
+  | { kind: 'fixed'; seriesId: string; occurrenceDate: string }
+)
 
 export interface AgendaData {
   date: string
   timeZone: string
+  today: string
+  lastDate: string
   bookings: AgendaBooking[]
+  resources: ResourceBase[]
+  occupancies: AgendaOccupation[]
+}
+
+export interface ScheduleConflict extends Slot {
+  date: string
+  resourceId: string
+  kind: 'booking' | 'block' | 'fixed'
 }
 
 export interface WeeklyRule {
@@ -86,6 +110,7 @@ export class ApiError extends Error {
     readonly code: string,
     message: string,
     readonly fieldErrors?: FieldErrors,
+    readonly details?: { conflicts?: ScheduleConflict[] },
   ) {
     super(message)
   }
@@ -118,6 +143,7 @@ export async function api<T>(path: string, options: {
       detail?.code || 'UNAVAILABLE',
       detail?.message || 'El servicio no respondió. Volvé a intentar.',
       detail?.fieldErrors,
+      detail?.details,
     )
   }
   return payload as T

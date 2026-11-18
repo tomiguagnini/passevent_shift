@@ -1,6 +1,6 @@
 # PassEvent Shift
 
-Primer bloque del piloto para clubes. Un jugador elige una cancha, retiene un turno y lo confirma para pagar en efectivo. Recepción ve la reserva en su agenda y puede configurar las canchas, los horarios y el plazo de retención.
+Piloto para clubes. Un jugador elige una cancha, retiene un turno y lo confirma para pagar en efectivo. Recepción administra reservas, cobros en cancha, bloqueos y turnos fijos en la misma agenda.
 
 ## Arranque local
 
@@ -43,11 +43,17 @@ npm run dev:web
 3. En recepción, elegí la misma fecha y comprobá que el turno figura como **Confirmada · A cobrar en cancha**.
 4. Volvé a la reserva pública. Cancha 2 conserva su turno de las 20:00.
 
-El hito usa una ventana de 14 fechas en la zona horaria del club. Se puede configurar el WhatsApp del club desde recepción. Para mostrar el enlace general de reclamos, definí `VITE_PASSEVENT_WHATSAPP` en `apps/web/.env` con un número internacional.
+### Operación diaria
+
+- Desde **Agenda**, elegí la fecha y cargá una reserva manual con nombre, celular y email. El sistema aplica la duración y el precio de la cancha.
+- Al recibir efectivo, abrí las acciones de la reserva y registrá el cobro. Si después cancelás el turno, la cancha se libera y el recibo sigue en la caja del club.
+- Creá un bloqueo para un mantenimiento o un fijo para un horario que se repite cada semana. Revisá los choques por cancha, fecha y hora antes de confirmar. Desde un turno fijo podés editar o liberar esa fecha, o aplicar el cambio desde esa fecha en adelante.
+
+La disponibilidad pública y las altas o ediciones de horarios en recepción usan una ventana de 14 fechas en la zona horaria del club. Las series se mantienen semana a semana hasta que recepción las cierre. Se puede configurar el WhatsApp del club desde recepción. Para mostrar el enlace general de reclamos, definí `VITE_PASSEVENT_WHATSAPP` en `apps/web/.env` con un número internacional.
 
 ## Pruebas
 
-La prueba de integración aplica las migraciones a una base PostgreSQL dedicada cuyo nombre termina en `_test`. Con Compose:
+Las pruebas de integración aplican las migraciones a una base PostgreSQL dedicada cuyo nombre termina en `_test`. Con Compose:
 
 ```sh
 docker compose exec db createdb -U shift shift_test
@@ -70,4 +76,4 @@ La aplicación usa la misma procedencia para la web y la API. En desarrollo Vite
 - `apps/web` contiene React, la reserva pública, la agenda y la configuración.
 - `AGENTS.md` registra la división de responsabilidades del repositorio.
 
-Las siguientes etapas del plan incluyen operación diaria, emails y gestión del turno por enlace, pagos online y liquidaciones. El cobro centralizado y el reporte de acreditaciones se validarán con Nave antes del piloto online.
+Quedan por desarrollar los avisos por email, la gestión del turno por enlace y las liquidaciones. La integración con Nave queda al final del plan, incluida la validación del cobro centralizado y del reporte de acreditaciones.

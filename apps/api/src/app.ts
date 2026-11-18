@@ -4,7 +4,9 @@ import { AppError, errorHandler } from './errors.js';
 import { authRouter } from './modules/auth/router.js';
 import { availabilityRouter } from './modules/availability/router.js';
 import { adminBookingsRouter, publicBookingsRouter } from './modules/bookings/index.js';
+import { receptionOperationsRouter } from './modules/bookings/operations.js';
 import { businessesRouter } from './modules/businesses/router.js';
+import { fixedRouter } from './modules/fixed/router.js';
 
 const jsonMethods = new Set(['POST', 'PUT', 'PATCH']);
 
@@ -35,7 +37,7 @@ export function createApp() {
   app.get('/api/health', (_req, res) => { res.json({ status: 'ok' }); });
   app.use('/api/auth', authRouter);
   app.use('/api/public/businesses', availabilityRouter, publicBookingsRouter);
-  app.use('/api/admin/businesses', businessesRouter, adminBookingsRouter);
+  app.use('/api/admin/businesses', businessesRouter, adminBookingsRouter, receptionOperationsRouter, fixedRouter);
 
   app.use((_req, _res, next) => next(new AppError(404, 'NOT_FOUND', 'La página solicitada no existe.')));
   app.use(errorHandler);

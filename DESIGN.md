@@ -54,6 +54,8 @@ Barlow Condensed da jerarquía a títulos, horas y códigos. Work Sans se usa en
 
 Los botones primarios usan índigo sólido. Las acciones secundarias usan borde o fondo transparente. Las superficies interactivas tienen contraste de foco, área táctil de al menos 44 px y estados visibles de selección, espera y deshabilitado. Los campos preservan el valor al fallar. Los mensajes se ubican junto a la operación. Los errores críticos quedan en texto visible. El movimiento se limita a transiciones breves y se suprime si el sistema pide reducirlo.
 
+Las confirmaciones de cancelación y liberación usan el tono de peligro. El resto de la agenda permanece detrás del diálogo hasta aceptar o volver. Una vista previa muestra el horario y el alcance del cambio. Los conflictos identifican la fecha y la ocupación que requiere atención.
+
 ## Tokens
 
 El archivo [styles.css](apps/web/src/styles.css) es la fuente canónica de variables de ejecución. Las claves de color y radio se corresponden por nombre con `--shift-*`. Las familias son `--shift-font-sans` y `--shift-font-display`, y los límites de página y separación son `--shift-page-max` y `--shift-section-gap`. El mismo archivo adapta las familias y colores principales a Tailwind 4.

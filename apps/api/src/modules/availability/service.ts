@@ -3,41 +3,18 @@ import { QueryTypes, type Transaction } from 'sequelize';
 import { db } from '../../db.js';
 import { AppError } from '../../errors.js';
 import { findBusinessBySlug, listResourceSettings, type WeeklyRule } from '../businesses/store.js';
-
-const bookableDays = 14;
-const minutesPerDay = 24 * 60;
+import { ensureBusinessFixed } from '../fixed/service.js';
+import { calendarWindow, localWallTime } from '../scheduling/dates.js';
 
 type Slot = { startsAt: string; endsAt: string };
 type Occupancy = { resourceId: string; startsAt: Date; endsAt: Date };
-
-function clubWindow(timeZone: string) {
-  const now = DateTime.utc();
-  const today = now.setZone(timeZone).startOf('day');
-  if (!today.isValid) throw new Error('La zona horaria del club no es válida.');
-  const lastDay = today.plus({ days: bookableDays - 1 });
-  return { now, today, lastDay };
-}
-
-function wallTime(day: DateTime, minute: number): DateTime | undefined {
-  const localDay = day.plus({ days: Math.floor(minute / minutesPerDay) });
-  const minuteOfDay = minute % minutesPerDay;
-  const hour = Math.floor(minuteOfDay / 60);
-  const minuteInHour = minuteOfDay % 60;
-  const local = DateTime.fromObject(
-    { year: localDay.year, month: localDay.month, day: localDay.day, hour, minute: minuteInHour },
-    { zone: day.zone },
-  );
-  if (!local.isValid || local.hour !== hour || local.minute !== minuteInHour) return undefined;
-  // Elegir la primera ocurrencia mantiene una sola opción por hora local repetida.
-  return local.getPossibleOffsets().reduce((first, offset) => (offset.toMillis() < first.toMillis() ? offset : first));
-}
 
 function slotsForDay(day: DateTime, rules: WeeklyRule[], durationMinutes: number, now: DateTime): Slot[] {
   const slots: Slot[] = [];
   for (const rule of rules) {
     for (let minute = rule.startMinute; minute + durationMinutes <= rule.endMinute; minute += durationMinutes) {
-      const start = wallTime(day, minute);
-      const end = wallTime(day, minute + durationMinutes);
+      const start = localWallTime(day, minute);
+      const end = localWallTime(day, minute + durationMinutes);
       if (!start || !end || start.toMillis() <= now.toMillis()) continue;
       if (end.diff(start, 'minutes').minutes !== durationMinutes) continue;
       slots.push({ startsAt: start.toJSDate().toISOString(), endsAt: end.toJSDate().toISOString() });
@@ -50,15 +27,18 @@ export async function listAvailability(slug: string, date?: string) {
   const business = await findBusinessBySlug(slug);
   if (!business) throw new AppError(404, 'BUSINESS_NOT_FOUND', 'No encontramos el club.');
 
-  const { now, today, lastDay } = clubWindow(business.timeZone);
-  const selected = date ? DateTime.fromISO(date, { zone: business.timeZone }).startOf('day') : today;
-  if (!selected.isValid || (date && selected.toISODate() !== date)) {
+  const { today, lastDate } = calendarWindow(business.timeZone);
+  const requested = date ?? today;
+  const selected = DateTime.fromISO(requested, { zone: business.timeZone }).startOf('day');
+  if (!selected.isValid || selected.toISODate() !== requested) {
     throw new AppError(400, 'INVALID_DATE', 'Elegí una fecha válida.');
   }
-  if (selected.toMillis() < today.toMillis() || selected.toMillis() > lastDay.toMillis()) {
+  if (requested < today || requested > lastDate) {
     throw new AppError(400, 'DATE_OUT_OF_RANGE', 'Elegí una fecha dentro del período disponible.');
   }
 
+  await ensureBusinessFixed(business.id, business.timeZone);
+  const now = DateTime.utc();
   const [resources, busy] = await Promise.all([
     listResourceSettings(business.id, selected.weekday),
     db.query<Occupancy>(
@@ -86,9 +66,9 @@ export async function listAvailability(slug: string, date?: string) {
 
   return {
     business,
-    date: selected.toISODate(),
-    today: today.toISODate(),
-    lastDate: lastDay.toISODate(),
+    date: requested,
+    today,
+    lastDate,
     resources: resources.map(({ rules, ...resource }) => {
       const taken = busyByResource.get(resource.id) ?? [];
       const slots = slotsForDay(selected, rules, resource.durationMinutes, now).filter((slot) => {
@@ -113,7 +93,7 @@ type SlotResource = {
 export async function getBookableSlot(
   input: { slug: string; resourceId: string; startsAt: string },
   transaction: Transaction,
-): Promise<Slot & { resourceId: string; businessId: string; priceCents: number; holdMinutes: number; cashEnabled: boolean }> {
+): Promise<Slot & { resourceId: string; businessId: string; timeZone: string; priceCents: number; holdMinutes: number; cashEnabled: boolean }> {
   const { slug, resourceId, startsAt } = input;
   const [resource] = await db.query<SlotResource>(
     `SELECT b.id AS "businessId", b.time_zone AS "timeZone",
@@ -125,11 +105,13 @@ export async function getBookableSlot(
   );
   if (!resource) throw new AppError(404, 'RESOURCE_NOT_FOUND', 'No encontramos la cancha en este club.');
 
-  const { now, today, lastDay } = clubWindow(resource.timeZone);
+  const now = DateTime.utc();
+  const { today, lastDate } = calendarWindow(resource.timeZone);
   const requested = DateTime.fromISO(startsAt, { zone: resource.timeZone });
   if (!requested.isValid) throw new AppError(400, 'INVALID_SLOT', 'Elegí un horario válido.');
   const date = requested.startOf('day');
-  if (requested.toMillis() <= now.toMillis() || date.toMillis() > lastDay.toMillis() || date.toMillis() < today.toMillis()) {
+  const isoDate = date.toISODate()!;
+  if (requested.toMillis() <= now.toMillis() || isoDate > lastDate || isoDate < today) {
     throw new AppError(409, 'SLOT_UNAVAILABLE', 'Ese horario ya no admite reservas. Elegí otro.');
   }
 
@@ -145,6 +127,7 @@ export async function getBookableSlot(
     ...slot,
     resourceId,
     businessId: resource.businessId,
+    timeZone: resource.timeZone,
     priceCents: resource.priceCents,
     holdMinutes: resource.holdMinutes,
     cashEnabled: resource.cashEnabled,
