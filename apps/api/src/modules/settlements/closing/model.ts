@@ -4,7 +4,8 @@ export const settlementTimeZone = 'America/Argentina/Buenos_Aires';
 export type Frequency = 'daily' | 'weekly' | 'monthly';
 export type Period = { from: string; to: string };
 export type ClosingStatus = 'pending_transfer' | 'transferred' | 'balanced';
-export type Business = { id: string; name: string; slug: string; frequency: Frequency };
+export type ServiceFee = { fixedCents: number; rateBps: number };
+export type Business = { id: string; name: string; slug: string; frequency: Frequency; serviceFee: ServiceFee };
 
 type LineText = {
   movementId: string;
@@ -33,6 +34,8 @@ type ClosingValues<Cents, Timestamp> = Period & {
   id: string;
   status: ClosingStatus;
   netCents: Cents;
+  serviceFee: ServiceFee;
+  serviceFeeCents: Cents;
   closedAt: Timestamp;
   transferredOn: string | null;
   transferredAmountCents: Cents | null;
@@ -66,10 +69,21 @@ export function closingView(row: ClosingRow): ClosingValues<number, string> {
   return {
     ...row,
     netCents: cents(row.netCents),
+    serviceFeeCents: cents(row.serviceFeeCents),
     closedAt: row.closedAt.toISOString(),
     transferredAt: row.transferredAt?.toISOString() ?? null,
     transferredAmountCents: row.transferredAmountCents === null ? null : cents(row.transferredAmountCents),
   };
+}
+
+export function calculateServiceFee(grossOnlineCents: bigint, serviceFee: ServiceFee): bigint {
+  if (grossOnlineCents <= 0n) return 0n;
+  if (serviceFee.fixedCents > 0) return BigInt(serviceFee.fixedCents);
+  return (grossOnlineCents * BigInt(serviceFee.rateBps) + 5_000n) / 10_000n;
+}
+
+export function deductServiceFee(totals: ReturnType<typeof summarize>, fee: bigint) {
+  return { ...totals, serviceFeeCents: cents(fee), netCents: cents(BigInt(totals.netCents) - fee) };
 }
 
 export function summarize(lines: SettlementLine[], from: string) {

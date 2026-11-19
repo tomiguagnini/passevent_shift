@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, ApiError, errorMessage } from '../../shared/api'
 import { Button, Notice } from '../../shared/ui'
 import { financialDay, financialInstant, money, movementKinds } from './model'
-import type { Closing, PaginationData, SettlementBreakdown, SettlementLine } from './model'
+import type { Closing, PaginationData, ServiceFee, SettlementBreakdown, SettlementLine } from './model'
 
 export function useSettlementQuery<T>(path: string | null, onSessionExpired: () => void) {
   const [state, setState] = useState<{ path: string; value?: T; loading: boolean; error: string }>()
@@ -70,7 +70,9 @@ export function ClosingStatus({ status }: { status: Closing['status'] }) {
   return <span className={`status-pill status-${label.tone}`}>{label.text}</span>
 }
 
-export function SettlementTotals({ totals }: { totals: SettlementBreakdown }) {
+const serviceRate = new Intl.NumberFormat('es-AR', { style: 'percent', maximumFractionDigits: 2 })
+
+export function SettlementTotals({ totals, serviceFee }: { totals: SettlementBreakdown; serviceFee?: ServiceFee }) {
   return (
     <dl className="operation-summary settlements-summary">
       <div><dt>Bruto online</dt><dd>{money(totals.grossOnlineCents)}</dd></div>
@@ -81,6 +83,11 @@ export function SettlementTotals({ totals }: { totals: SettlementBreakdown }) {
       <div><dt>Comisión PassEvent</dt><dd>{money(totals.platformFeesCents)}</dd></div>
       <div><dt>Comisión sobre efectivo</dt><dd>{money(totals.cashFeesCents)}</dd></div>
       <div><dt>Saldo anterior aplicado</dt><dd>{money(totals.carryoverCents)}</dd></div>
+      {serviceFee && (serviceFee.fixedCents > 0 || serviceFee.rateBps > 0) && <div>
+        <dt>{serviceFee.fixedCents > 0 ? 'Costo de servicio fijo'
+          : `Costo de servicio (${serviceRate.format(serviceFee.rateBps / 10_000)} del bruto online)`}</dt>
+        <dd>{money(totals.serviceFeeCents)}</dd>
+      </div>}
       <div><dt>Neto del club</dt><dd><strong>{money(totals.netCents)}</strong></dd></div>
     </dl>
   )

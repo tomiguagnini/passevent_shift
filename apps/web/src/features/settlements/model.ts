@@ -2,6 +2,7 @@ import { isCalendarDate } from '../../shared/format'
 
 export type Frequency = 'daily' | 'weekly' | 'monthly'
 export const frequencies: Record<Frequency, string> = { daily: 'Diaria', weekly: 'Semanal', monthly: 'Mensual' }
+export type ServiceFee = { fixedCents: number; rateBps: number }
 
 export interface SettlementPeriod {
   from: string
@@ -19,6 +20,7 @@ export interface Closing extends SettlementPeriod {
   id: string
   status: 'pending_transfer' | 'transferred' | 'balanced'
   netCents: number
+  serviceFee: ServiceFee
   closedAt: string
   transferredOn: string | null
   transferReference: string | null
@@ -34,9 +36,11 @@ export interface PaginationData {
 
 export interface Report extends SettlementPeriod, PaginationData {
   frequency: Frequency
+  serviceFee: ServiceFee
   totals: {
     onlinePendingCents: number
     availableCents: number
+    estimatedServiceFeeCents: number
     pendingTransferCents: number
     transferredCents: number
     cashCollectedCents: number
@@ -79,12 +83,14 @@ export interface SettlementBreakdown {
   providerFeesClubCents: number
   platformFeesCents: number
   cashFeesCents: number
+  serviceFeeCents: number
   carryoverCents: number
   netCents: number
 }
 
 export interface SettlementPreview extends SettlementPeriod {
   previewToken: string
+  serviceFee: ServiceFee
   totals: SettlementBreakdown
   lines: SettlementLine[]
 }

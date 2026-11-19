@@ -5,7 +5,7 @@ import { validate } from '../../bookings/validation.js';
 import { sendSettlementCsv } from './export.js';
 import { settlementReport } from './report.js';
 import { closeSettlement, previewSettlement, recordTransfer, settlementDetail } from './service.js';
-import { changeFrequency, listBusinesses } from './store.js';
+import { listBusinesses, updateSettlementSettings } from './store.js';
 
 const calendarDate = z.iso.date().refine((date) => !date.startsWith('0000'), 'Elegí una fecha válida.');
 const periodSchema = z.strictObject({ from: calendarDate, to: calendarDate })
@@ -20,7 +20,16 @@ const transferSchema = z.strictObject({
   reference: z.string().trim().min(1, 'Ingresá la referencia bancaria.').max(160)
     .refine((value) => !/\p{Cc}/u.test(value), 'Ingresá una referencia sin caracteres de control.'),
 });
-const frequencySchema = z.strictObject({ frequency: z.enum(['daily', 'weekly', 'monthly']) });
+const serviceFeeSchema = z.strictObject({
+  fixedCents: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  rateBps: z.number().int().min(0).max(10_000),
+}).refine(({ fixedCents, rateBps }) => fixedCents === 0 || rateBps === 0, {
+  message: 'Ingresá un costo fijo o un porcentaje.',
+});
+const settingsSchema = z.strictObject({
+  frequency: z.enum(['daily', 'weekly', 'monthly']).optional(),
+  serviceFee: serviceFeeSchema.optional(),
+}).refine(({ frequency, serviceFee }) => Boolean(frequency || serviceFee), 'Elegí un ajuste para guardar.');
 const idSchema = z.uuid();
 const pageSchema = z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(z.number().int()).optional();
 
@@ -48,8 +57,8 @@ operatorSettlementRouter.get('/businesses', async (_request, response) => {
 });
 
 operatorSettlementRouter.patch('/businesses/:businessId', async (request, response) => {
-  const { frequency } = validate(frequencySchema, request.body, 'Elegí una frecuencia válida.');
-  response.json(await changeFrequency(businessId(request.params.businessId), frequency));
+  const settings = validate(settingsSchema, request.body, 'Revisá la frecuencia y el costo de servicio.');
+  response.json(await updateSettlementSettings(businessId(request.params.businessId), settings));
 });
 
 operatorSettlementRouter.get('/businesses/:businessId/report', async (request, response) => {

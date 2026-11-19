@@ -1,16 +1,20 @@
 import { QueryTypes, type Transaction } from 'sequelize';
 import { db } from '../../../db.js';
 import { AppError } from '../../../errors.js';
-import { settlementTimeZone, type Business, type ClosingRow, type Frequency, type LineRow, type Period, type SettlementLine } from './model.js';
+import {
+  settlementTimeZone, type Business, type ClosingRow, type LineRow, type Period, type ServiceFee, type SettlementLine,
+} from './model.js';
 
 export const closingFields = `
   c.id, c.period_from::text AS "from", c.period_to::text AS "to", c.status,
   c.net_cents AS "netCents", c.closed_at AS "closedAt", c.transferred_on::text AS "transferredOn",
   c.transferred_amount_cents AS "transferredAmountCents", c.transfer_reference AS "transferReference",
-  c.transferred_at AS "transferredAt"
+  c.transferred_at AS "transferredAt", c.service_fee_cents AS "serviceFeeCents",
+  json_build_object('fixedCents', c.service_fixed_cents, 'rateBps', c.service_rate_bps) AS "serviceFee"
 `;
 
-const businessFields = 'id, name, slug, settlement_frequency AS frequency';
+const businessFields = `id, name, slug, settlement_frequency AS frequency,
+  json_build_object('fixedCents', settlement_service_fixed_cents, 'rateBps', settlement_service_rate_bps) AS "serviceFee"`;
 
 export function listBusinesses() {
   return db.query<Business>(`SELECT ${businessFields} FROM businesses ORDER BY name, id`, {
@@ -26,14 +30,21 @@ export async function getBusiness(businessId: string, transaction?: Transaction,
   return business;
 }
 
-export async function changeFrequency(businessId: string, frequency: Frequency) {
+export async function updateSettlementSettings(businessId: string, settings: Partial<Pick<Business, 'frequency' | 'serviceFee'>>) {
   const [business] = await db.query<Business>(`
     WITH updated AS (
-      UPDATE businesses SET settlement_frequency = $frequency WHERE id = $businessId
+      UPDATE businesses SET
+        settlement_frequency = COALESCE($frequency, settlement_frequency),
+        settlement_service_fixed_cents = COALESCE($fixedCents, settlement_service_fixed_cents),
+        settlement_service_rate_bps = COALESCE($rateBps, settlement_service_rate_bps)
+      WHERE id = $businessId
       RETURNING ${businessFields}
     )
     SELECT * FROM updated
-  `, { type: QueryTypes.SELECT, bind: { businessId, frequency } });
+  `, { type: QueryTypes.SELECT, bind: {
+    businessId, frequency: settings.frequency ?? null,
+    fixedCents: settings.serviceFee?.fixedCents ?? null, rateBps: settings.serviceFee?.rateBps ?? null,
+  } });
   if (!business) throw new AppError(404, 'BUSINESS_NOT_FOUND', 'No encontramos el club.');
   return business;
 }
@@ -86,6 +97,8 @@ export function closingLines(id: string, transaction?: Transaction) {
 export type CloseRequest = Period & { requestId: string; previewToken: string };
 export type TransferRequest = { transferredOn: string; amountCents: number; reference: string };
 
+type ClosingSnapshot = { netCents: number; serviceFee: ServiceFee; serviceFeeCents: number; lines: SettlementLine[] };
+
 export async function previousClose(businessId: string, requestId: string, transaction: Transaction) {
   const [existing] = await db.query<CloseRequest & { id: string }>(`
     SELECT id, period_from::text AS "from", period_to::text AS "to",
@@ -96,20 +109,24 @@ export async function previousClose(businessId: string, requestId: string, trans
 }
 
 export async function insertClosing(
-  businessId: string, operatorId: string, request: CloseRequest,
-  netCents: number, lines: SettlementLine[], transaction: Transaction,
+  businessId: string, operatorId: string, request: CloseRequest, snapshot: ClosingSnapshot, transaction: Transaction,
 ) {
+  const { netCents, serviceFee, serviceFeeCents, lines } = snapshot;
   const [closing] = await db.query<{ id: string }>(`
     WITH created AS (
       INSERT INTO settlement_closings (business_id, period_from, period_to, request_id, preview_token, status,
-          net_cents, closed_by)
-      VALUES ($businessId, $from, $to, $requestId, $previewToken, $status, $netCents, $operatorId)
+          net_cents, closed_by, service_fixed_cents, service_rate_bps, service_fee_cents)
+      VALUES ($businessId, $from, $to, $requestId, $previewToken, $status, $netCents, $operatorId,
+          $fixedCents, $rateBps, $serviceFeeCents)
       RETURNING id
     )
     SELECT id FROM created
   `, {
     type: QueryTypes.SELECT, transaction,
-    bind: { businessId, operatorId, ...request, netCents, status: netCents === 0 ? 'balanced' : 'pending_transfer' },
+    bind: {
+      businessId, operatorId, ...request, ...serviceFee, netCents, serviceFeeCents,
+      status: netCents === 0 ? 'balanced' : 'pending_transfer',
+    },
   });
   await db.query(`
     INSERT INTO settlement_closing_lines (

@@ -765,6 +765,10 @@ tbody tr:nth-child(even) { background: var(--shift-background); }
   gap: 0.6rem;
 }
 .settlement-frequency-form { grid-template-columns: minmax(0, 1fr) auto; }
+.settlement-service-form { display: flex; flex-wrap: wrap; align-items: end; gap: 0.6rem; }
+.settlement-service-form .field { flex: 0 1 17rem; }
+.service-fee-help { margin: 0.4rem 0 0.7rem; font-size: 0.82rem; }
+.service-fee-feedback { margin-top: 0.65rem; }
 .period-hint, .settlement-toolbars .notice { margin-top: 0.65rem; }
 .period-hint, .settlement-stack .section-heading p { font-size: 0.82rem; }
 .operator-toolbar, .ledger-toolbar { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: 0.6rem; }
@@ -872,6 +876,7 @@ tbody tr:nth-child(even) { background: var(--shift-background); }
   .settlement-period-form > .button { justify-self: start; }
   .settlement-frequency-form { grid-template-columns: minmax(0, 1fr); }
   .settlement-frequency-form > .button { justify-self: start; }
+  .settlement-service-form .field { flex: 0 1 100%; }
 }
 
 @media (max-width: 375px) {

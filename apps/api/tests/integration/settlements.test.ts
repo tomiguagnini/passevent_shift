@@ -33,6 +33,8 @@ const bookings = {
   b: { id: randomUUID(), code: `PS-B-${suffix}`.toUpperCase(), club: clubB, cents: 5_000_000, hour: 17 },
   cash: { id: randomUUID(), code: `PS-CAJA-${suffix}`.toUpperCase(), club: clubA, cents: 3_000_000, hour: 18 },
   next: { id: randomUUID(), code: `PS-SIGUIENTE-${suffix}`.toUpperCase(), club: clubA, cents: 2_000_000, hour: 19 },
+  serviceA: { id: randomUUID(), code: `PS-SERVICIO-A-${suffix}`.toUpperCase(), club: clubA, cents: 80_000, hour: 20 },
+  serviceB: { id: randomUUID(), code: `PS-SERVICIO-B-${suffix}`.toUpperCase(), club: clubA, cents: 120_020, hour: 21 },
 };
 const receiptReference = `transferencia-${suffix}`;
 let databaseReady = false;
@@ -234,5 +236,52 @@ describe('liquidaciones por club', () => {
     await close(clubA.id, todayOnly, adjusted.previewToken).expect(201);
     const old = await operator.get(`${ops}/closings/${firstClosingId}`).expect(200);
     expect(old.body.closing).toMatchObject({ netCents: 9_700_000, status: 'transferred', transferReference: receiptReference });
+  });
+
+  it('aplica un solo costo de servicio al bruto online y fija el descuento al cerrar', async () => {
+    const path = closingRoute(clubA.id);
+    const fixedFee = { fixedCents: 12_000, rateBps: 0 };
+    const percentageFee = { fixedCents: 0, rateBps: 250 };
+    await reception.patch(path).send({ serviceFee: fixedFee }).expect(403);
+    await operator.patch(path).send({ serviceFee: { fixedCents: 1, rateBps: 1 } }).expect(400);
+    await operator.patch(path).send({ serviceFee: fixedFee }).expect(200);
+    await operator.post(`${ops}/movements`).send(
+      online(bookings.serviceA.code, 'SERVICIO-A', bookings.serviceA.cents, 1_000),
+    ).expect(201);
+    await operator.post(`${ops}/movements`).send(
+      online(bookings.serviceB.code, 'SERVICIO-B', bookings.serviceB.cents, 2_000),
+    ).expect(201);
+    await deposit('LOTE-SERVICIO', days(0), 197_020, ['SERVICIO-A', 'SERVICIO-B']).expect(201);
+
+    const fixed = await preview();
+    expect(fixed).toMatchObject({
+      serviceFee: fixedFee, totals: { grossOnlineCents: 200_020, serviceFeeCents: 12_000, netCents: 185_020 },
+    });
+    const fixedReport = await reception.get(`${clubRoute(clubA.id)}/settlements`).query(period).expect(200);
+    expect(fixedReport.body).toMatchObject({
+      totals: { availableCents: 185_020, estimatedServiceFeeCents: 12_000, cashCollectedCents: 3_000_000 },
+    });
+
+    await operator.patch(path).send({ serviceFee: percentageFee }).expect(200);
+    const stale = await close(clubA.id, period, fixed.previewToken).expect(409);
+    expect(stale.body.error.code).toBe('STALE_PREVIEW');
+    const calculated = await preview();
+    expect(calculated).toMatchObject({
+      serviceFee: percentageFee, totals: { grossOnlineCents: 200_020, serviceFeeCents: 5_001, netCents: 192_019 },
+    });
+    const requestId = randomUUID();
+    const closed = await close(clubA.id, period, calculated.previewToken, requestId).expect(201);
+    expect(closed.body.closing).toMatchObject({ serviceFee: percentageFee, serviceFeeCents: 5_001, netCents: 192_019 });
+
+    await operator.patch(path).send({ serviceFee: fixedFee }).expect(200);
+    const replay = await close(clubA.id, period, calculated.previewToken, requestId).expect(201);
+    expect(replay.body).toEqual(closed.body);
+    const closedPath = `${clubRoute(clubA.id)}/settlements/${closed.body.id}`;
+    expect((await reception.get(closedPath).expect(200)).body.totals.serviceFeeCents).toBe(5_001);
+    const csv = await reception.get(`${closedPath}/export`).expect('Content-Type', /csv/).expect(200);
+    const [, first, second] = csv.text.trimEnd().split('\r\n');
+    expect(first).toMatch(/,5001,192019$/);
+    expect(second).toMatch(/,,$/);
+    expect((await preview()).totals.serviceFeeCents).toBe(0);
   });
 });

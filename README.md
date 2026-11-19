@@ -80,6 +80,8 @@ El lote simulado de **$145.500** deja **$97.000** disponibles para Club Liquidac
 
 Al conciliar, el importe bancario debe coincidir con la suma neta de las referencias del lote. Los lotes con diferencias se guardan en revisión. La vista previa de cierre aplica las deducciones registradas por movimiento e incluye los saldos anteriores pendientes. Los saldos negativos quedan a compensar con un próximo ingreso.
 
+En **Liquidaciones por club**, el operador puede configurar un **Costo de servicio**. El fijo se descuenta una vez por liquidación con cobros online. Si el fijo es cero, se aplica el porcentaje al bruto online de ese cierre. Dos valores en cero dejan el servicio sin cargo. Cada cierre conserva el costo aplicado y lo muestra en el detalle y en el CSV.
+
 ## Pruebas
 
 Las pruebas de integración aplican las migraciones a una base PostgreSQL dedicada cuyo nombre termina en `_test`. Con Compose:

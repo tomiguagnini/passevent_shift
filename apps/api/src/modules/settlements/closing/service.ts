@@ -3,44 +3,53 @@ import { DateTime } from 'luxon';
 import type { Transaction } from 'sequelize';
 import { db } from '../../../db.js';
 import { AppError } from '../../../errors.js';
-import { cents, closingView, lineView, settlementTimeZone, summarize, type Period, type SettlementLine } from './model.js';
+import {
+  calculateServiceFee, cents, closingView, deductServiceFee, lineView, settlementTimeZone, summarize,
+  type Business, type Period, type SettlementLine,
+} from './model.js';
 import {
   closingLines, eligibleLines, getBusiness, getClosing, insertClosing, previousClose, saveTransfer,
   type CloseRequest, type TransferRequest,
 } from './store.js';
 
-function fingerprint(businessId: string, period: Period, lines: SettlementLine[]): string {
+function fingerprint(business: Business, period: Period, lines: SettlementLine[]): string {
   const entries = lines.map(({ movementId, effectiveOn, netCents }) => [movementId, effectiveOn, netCents] as const);
   entries.sort(([left], [right]) => left.localeCompare(right));
-  return createHash('sha256').update(JSON.stringify([businessId.toLowerCase(), period.from, period.to, entries])).digest('hex');
+  const { fixedCents, rateBps } = business.serviceFee;
+  return createHash('sha256')
+    .update(JSON.stringify([business.id, period.from, period.to, fixedCents, rateBps, entries]))
+    .digest('hex');
 }
 
-async function readPreview(businessId: string, period: Period, transaction?: Transaction) {
-  const lines = (await eligibleLines(businessId, period.to, transaction)).map(lineView);
+async function readPreview(business: Business, period: Period, transaction?: Transaction) {
+  const lines = (await eligibleLines(business.id, period.to, transaction)).map(lineView);
+  const baseTotals = summarize(lines, period.from);
+  const serviceFee = calculateServiceFee(BigInt(baseTotals.grossOnlineCents), business.serviceFee);
   return {
     from: period.from,
     to: period.to,
-    totals: summarize(lines, period.from),
+    serviceFee: business.serviceFee,
+    totals: deductServiceFee(baseTotals, serviceFee),
     lines,
-    previewToken: fingerprint(businessId, period, lines),
+    previewToken: fingerprint(business, period, lines),
   };
 }
 
 export async function previewSettlement(businessId: string, period: Period) {
-  await getBusiness(businessId);
-  return readPreview(businessId, period);
+  return readPreview(await getBusiness(businessId), period);
 }
 
 export async function settlementDetail(id: string, businessId?: string, transaction?: Transaction) {
   const closing = closingView(await getClosing(id, businessId, transaction));
   const lines = (await closingLines(closing.id, transaction)).map(lineView);
-  return { closing, totals: summarize(lines, closing.from), lines };
+  const totals = deductServiceFee(summarize(lines, closing.from), BigInt(closing.serviceFeeCents));
+  return { closing, totals, lines };
 }
 
 export async function closeSettlement(businessId: string, operatorId: string, request: CloseRequest) {
   return db.transaction(async (transaction) => {
     // The business row serializes overlapping closes without excluding other clubs.
-    await getBusiness(businessId, transaction, true);
+    const business = await getBusiness(businessId, transaction, true);
     const existing = await previousClose(businessId, request.requestId, transaction);
     if (existing) {
       if (existing.from !== request.from || existing.to !== request.to || existing.previewToken !== request.previewToken) {
@@ -49,9 +58,9 @@ export async function closeSettlement(businessId: string, operatorId: string, re
       return { id: existing.id, ...await settlementDetail(existing.id, businessId, transaction) };
     }
 
-    const preview = await readPreview(businessId, request, transaction);
+    const preview = await readPreview(business, request, transaction);
     if (request.previewToken !== preview.previewToken) {
-      throw new AppError(409, 'STALE_PREVIEW', 'Los movimientos cambiaron. Volvé a revisar el importe antes de cerrar.');
+      throw new AppError(409, 'STALE_PREVIEW', 'Cambió la liquidación. Volvé a revisar el importe antes de cerrar.');
     }
     if (!preview.lines.length) throw new AppError(409, 'SETTLEMENT_EMPTY', 'No hay movimientos disponibles para cerrar.');
     if (preview.totals.netCents < 0) {
@@ -59,7 +68,10 @@ export async function closeSettlement(businessId: string, operatorId: string, re
         undefined, { netCents: preview.totals.netCents });
     }
 
-    const id = await insertClosing(businessId, operatorId, request, preview.totals.netCents, preview.lines, transaction);
+    const id = await insertClosing(businessId, operatorId, request, {
+      netCents: preview.totals.netCents, serviceFee: preview.serviceFee,
+      serviceFeeCents: preview.totals.serviceFeeCents, lines: preview.lines,
+    }, transaction);
     return { id, ...await settlementDetail(id, businessId, transaction) };
   });
 }
