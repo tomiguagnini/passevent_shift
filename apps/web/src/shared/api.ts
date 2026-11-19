@@ -40,7 +40,7 @@ export interface ConfirmedBooking extends Slot {
   bookingId: string
   code: string
   bookingStatus: 'confirmed'
-  paymentStatus: 'cash_due'
+  paymentStatus: 'cash_due' | 'cash_paid' | 'online_paid'
   priceCents: number
   managementPath: string
 }
@@ -48,10 +48,11 @@ export interface ConfirmedBooking extends Slot {
 export interface Session {
   admin: { id: string; email: string }
   businesses: { id: string; slug: string; name: string }[]
+  platformOperator: boolean
 }
 
 export type BookingStatus = 'pending' | 'confirmed' | 'expired' | 'cancelled'
-export type PaymentStatus = 'awaiting_method' | 'cash_due' | 'cash_paid'
+export type PaymentStatus = 'awaiting_method' | 'cash_due' | 'cash_paid' | 'online_paid'
 
 export interface AgendaBooking extends Slot {
   bookingId: string

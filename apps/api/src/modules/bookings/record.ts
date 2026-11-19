@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto';
 
 export type BookingStatus = 'pending' | 'confirmed' | 'expired' | 'cancelled';
-export type PaymentStatus = 'awaiting_method' | 'cash_due' | 'cash_paid';
+export const paymentStatuses = ['awaiting_method', 'cash_due', 'cash_paid', 'online_paid'] as const;
+export type PaymentStatus = typeof paymentStatuses[number];
 export type Customer = { name: string; phone: string; email: string };
 
 // Applies to queries that alias bookings as b and its occupancy as o.

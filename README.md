@@ -65,6 +65,21 @@ La disponibilidad pública y las altas o ediciones de horarios en recepción usa
 
 Las confirmaciones y cancelaciones crean avisos en cola. El trabajador procesa la cola y reintenta las entregas fallidas. En desarrollo los guarda como archivos `.eml` en `apps/api/.local/mail`, o en `MAIL_PREVIEW_DIR` si se configura. En recepción figuran como **Guardado para prueba**. Para enviar por SMTP configurá `SMTP_URL`, `MAIL_FROM` y `APP_ORIGIN` con el dominio público. En producción `BOOKING_LINK_SECRET` es obligatorio.
 
+### Liquidaciones con datos de prueba
+
+Con las migraciones y el club demo ya cargados, definí `DEMO_OPERATOR_PASSWORD` en `apps/api/.env` con una clave local de al menos 12 caracteres y ejecutá:
+
+```sh
+npm run db:seed:settlements
+```
+
+- [Operación de liquidaciones](http://localhost:5173/recepcion/operador) con `operador@example.test`. La cuenta de operador puede conciliar lotes, configurar la frecuencia de cada club, cerrar períodos y registrar transferencias ya realizadas con una referencia bancaria.
+- [Informe por club](http://localhost:5173/recepcion/liquidaciones) con `recepcion@example.test`. Elegí **Club Liquidaciones A** en el selector para abrir el informe y descargar el detalle de un cierre por reserva.
+
+El lote simulado de **$145.500** deja **$97.000** disponibles para Club Liquidaciones A y **$48.500** para Club Liquidaciones B. La caja de A muestra **$30.000** de efectivo cobrado, y el informe muestra **$20.000** online pendientes de acreditación. Elegí un período que incluya la fecha en la que cargaste el ejemplo. La carga de datos se puede repetir y conserva los cierres y las transferencias ya registradas.
+
+Al conciliar, el importe bancario debe coincidir con la suma neta de las referencias del lote. Los lotes con diferencias se guardan en revisión. La vista previa de cierre aplica las deducciones registradas por movimiento e incluye los saldos anteriores pendientes. Los saldos negativos quedan a compensar con un próximo ingreso.
+
 ## Pruebas
 
 Las pruebas de integración aplican las migraciones a una base PostgreSQL dedicada cuyo nombre termina en `_test`. Con Compose:
@@ -90,4 +105,4 @@ La aplicación usa la misma procedencia para la web y la API. En desarrollo Vite
 - `apps/web` contiene React, la reserva pública, la agenda y la configuración.
 - `AGENTS.md` registra la división de responsabilidades del repositorio.
 
-Siguen las liquidaciones por club y el ensayo de operación con un club real. La integración con Nave queda al final del plan, incluida la validación del cobro centralizado y del reporte de acreditaciones.
+Sigue el ensayo de operación con un club real. La integración con Nave queda al final del plan, incluida la validación del cobro centralizado y del reporte de acreditaciones.

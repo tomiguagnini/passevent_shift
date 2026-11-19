@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "db:migrate": "node --env-file-if-exists=.env --import=tsx src/migrate-cli.ts",
     "db:seed": "node --env-file-if-exists=.env --import=tsx src/seed.ts",
+    "db:seed:settlements": "node --env-file-if-exists=.env --import=tsx src/seed-settlements.ts",
     "test": "vitest run"
   },
   "dependencies": {

@@ -7,13 +7,14 @@ import { bookingManagementPath } from '../booking-access/token.js';
 import { materializeResourceFixed } from '../fixed/service.js';
 import { enqueueBookingNotice } from '../notifications/outbox.js';
 import { closeExpiredHolds, isOccupancyConflict, lockResource } from '../scheduling/occupancy.js';
-import { newBookingCode, type BookingStatus, type Customer } from './record.js';
+import { newBookingCode, type BookingStatus, type Customer, type PaymentStatus } from './record.js';
 
 type HoldAccess = { slug: string; bookingId: string; token: string };
 
 type StoredHold = {
   code: string;
   status: BookingStatus;
+  paymentStatus: PaymentStatus;
   startsAt: Date;
   endsAt: Date;
   priceCents: number;
@@ -96,7 +97,7 @@ async function lockHold(access: HoldAccess, transaction: Transaction) {
     type: QueryTypes.SELECT, transaction, bind: { bookingId: access.bookingId },
   });
   const [hold] = await db.query<StoredHold>(`
-    SELECT b.code, b.status, b.price_cents AS "priceCents",
+    SELECT b.code, b.status, b.price_cents AS "priceCents", b.payment_status AS "paymentStatus",
         o.starts_at AS "startsAt", o.ends_at AS "endsAt",
         COALESCE(o.expires_at <= clock_timestamp(), false) AS "deadlinePassed"
     FROM bookings b JOIN occupancies o ON o.id = b.id
@@ -107,8 +108,9 @@ async function lockHold(access: HoldAccess, transaction: Transaction) {
 }
 
 function confirmation(bookingId: string, hold: StoredHold) {
+  const paymentStatus = hold.paymentStatus === 'awaiting_method' ? 'cash_due' : hold.paymentStatus;
   return {
-    bookingId, code: hold.code, bookingStatus: 'confirmed' as const, paymentStatus: 'cash_due' as const,
+    bookingId, code: hold.code, bookingStatus: 'confirmed' as const, paymentStatus,
     startsAt: hold.startsAt.toISOString(), endsAt: hold.endsAt.toISOString(), priceCents: hold.priceCents,
     managementPath: bookingManagementPath(bookingId),
   };

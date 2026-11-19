@@ -34,7 +34,7 @@ async function findBooking(id: string, transaction?: Transaction): Promise<Priva
         policy.cutoff_at AS "cutoffAt", bu.whatsapp,
         CASE
           WHEN bk.status = 'cancelled' THEN 'cancelled'
-          WHEN bk.payment_status = 'cash_paid' THEN 'paid'
+          WHEN bk.payment_status IN ('cash_paid', 'online_paid') THEN 'paid'
           WHEN policy.cutoff_at IS NULL OR bk.status <> 'confirmed' OR NOT o.active THEN 'disabled'
           WHEN policy.cutoff_at <= clock_timestamp() THEN 'deadline'
           ELSE NULL

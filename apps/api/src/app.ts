@@ -10,6 +10,8 @@ import { bookingSearchRouter } from './modules/bookings/search.js';
 import { businessesRouter } from './modules/businesses/router.js';
 import { fixedRouter } from './modules/fixed/router.js';
 import { bookingNoticesRouter } from './modules/notifications/router.js';
+import { clubSettlementRouter, operatorSettlementRouter } from './modules/settlements/closing/router.js';
+import { settlementLedgerRouter } from './modules/settlements/ledger/router.js';
 
 const jsonMethods = new Set(['POST', 'PUT', 'PATCH']);
 
@@ -48,7 +50,9 @@ export function createApp() {
     bookingSearchRouter,
     bookingNoticesRouter,
     fixedRouter,
+    clubSettlementRouter,
   );
+  app.use('/api/operator/settlements', settlementLedgerRouter, operatorSettlementRouter);
 
   app.use((_req, _res, next) => next(new AppError(404, 'NOT_FOUND', 'La página solicitada no existe.')));
   app.use(errorHandler);

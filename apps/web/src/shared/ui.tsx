@@ -62,11 +62,12 @@ export function Button({ children, busy, variant = 'primary', className = '', di
   )
 }
 
-export function Dialog({ title, children, onDismiss, describedBy }: {
+export function Dialog({ title, children, onDismiss, describedBy, className = '' }: {
   title: string
   children: ReactNode
   onDismiss: () => void
   describedBy?: string
+  className?: string
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const id = useId()
@@ -85,7 +86,7 @@ export function Dialog({ title, children, onDismiss, describedBy }: {
   }, [])
 
   return (
-    <dialog ref={dialog} className="panel shift-dialog" aria-labelledby={id} aria-describedby={describedBy}
+    <dialog ref={dialog} className={`panel shift-dialog ${className}`} aria-labelledby={id} aria-describedby={describedBy}
       onCancel={(event) => { event.preventDefault(); onDismiss() }}>
       <h2 id={id} tabIndex={-1}>{title}</h2>
       {children}

@@ -310,7 +310,9 @@ function BookingPage({ slug }: { slug: string }) {
               )}
               {confirmed && (
                 <div className="form-stack">
-                  <Notice tone="success">Pagás en efectivo al llegar a la cancha.</Notice>
+                  <Notice tone="success">{confirmed.paymentStatus === 'online_paid' ? 'Pago online confirmado.'
+                    : confirmed.paymentStatus === 'cash_paid' ? 'El pago en efectivo ya está registrado.'
+                    : 'Pagás en efectivo al llegar a la cancha.'}</Notice>
                   <p className="booking-code"><span>Código de turno</span><strong>{confirmed.code}</strong></p>
                   <p className="muted">El aviso por email quedó preparado. Podés consultar tu turno desde el enlace.</p>
                   {/^\/turno#[A-Za-z0-9._-]{1,512}$/.test(confirmed.managementPath) && <Link

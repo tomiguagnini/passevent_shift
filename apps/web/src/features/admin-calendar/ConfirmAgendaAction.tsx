@@ -55,9 +55,11 @@ export function ConfirmAgendaAction({ action, businessId, date, timeZone, onClos
 
   const description = action.kind === 'cash'
     ? `Confirmá que recibiste ${formatPrice(action.booking.priceCents)} en efectivo.`
-    : action.kind === 'cancel' && action.booking.paymentStatus === 'cash_paid'
-      ? 'Se libera el horario y el cobro en efectivo sigue registrado en la caja.'
-      : 'Se libera el horario de la cancha en la agenda.'
+    : action.kind === 'cancel' && action.booking.paymentStatus === 'online_paid'
+      ? 'Se libera el horario y el pago online sigue registrado.'
+      : action.kind === 'cancel' && action.booking.paymentStatus === 'cash_paid'
+        ? 'Se libera el horario y el cobro en efectivo sigue registrado en la caja.'
+        : 'Se libera el horario de la cancha en la agenda.'
 
   return (
     <Dialog title={label.title} describedBy={id} onDismiss={() => { if (!busy) onClose() }}>

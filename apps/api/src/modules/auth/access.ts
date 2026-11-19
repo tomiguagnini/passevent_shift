@@ -39,6 +39,22 @@ export const requireAdmin: RequestHandler = async (request, response, next) => {
   throw new AppError(401, 'SESSION_REQUIRED', 'Ingresá con tu cuenta para continuar.');
 };
 
+export async function isPlatformOperator(adminId: string): Promise<boolean> {
+  const [row] = await db.query<{ allowed: boolean }>(`
+    SELECT EXISTS (
+      SELECT 1 FROM platform_operators WHERE administrator_id = $adminId
+    ) AS allowed
+  `, { type: QueryTypes.SELECT, bind: { adminId } });
+  return row.allowed;
+}
+
+export const requirePlatformOperator: RequestHandler = async (_request, response, next) => {
+  if (!(await isPlatformOperator(response.locals.adminId))) {
+    throw new AppError(403, 'OPERATOR_REQUIRED', 'Esta operación requiere acceso de operador de PassEvent.');
+  }
+  next();
+};
+
 export async function requireBusinessAccess(
   adminId: string,
   businessId: unknown,

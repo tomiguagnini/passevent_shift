@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { config } from '../../config.js';
 import { db } from '../../db.js';
 import { AppError } from '../../errors.js';
-import { hashSessionToken, requireAdmin, sessionCookie, sessionTokenHash } from './access.js';
+import { hashSessionToken, isPlatformOperator, requireAdmin, sessionCookie, sessionTokenHash } from './access.js';
 import { verifyPassword } from './password.js';
 
 const loginInput = z.object({
@@ -32,13 +32,16 @@ type Admin = { id: string; email: string };
 type BusinessSummary = { id: string; slug: string; name: string };
 
 async function getSession(admin: Admin) {
-  const businesses = await db.query<BusinessSummary>(
-    `SELECT b.id, b.slug, b.name
-      FROM memberships m JOIN businesses b ON b.id = m.business_id
-      WHERE m.administrator_id = $adminId ORDER BY b.name, b.id`,
-    { bind: { adminId: admin.id }, type: QueryTypes.SELECT },
-  );
-  return { admin: { id: admin.id, email: admin.email }, businesses };
+  const [businesses, platformOperator] = await Promise.all([
+    db.query<BusinessSummary>(
+      `SELECT b.id, b.slug, b.name
+        FROM memberships m JOIN businesses b ON b.id = m.business_id
+        WHERE m.administrator_id = $adminId ORDER BY b.name, b.id`,
+      { bind: { adminId: admin.id }, type: QueryTypes.SELECT },
+    ),
+    isPlatformOperator(admin.id),
+  ]);
+  return { admin: { id: admin.id, email: admin.email }, businesses, platformOperator };
 }
 
 export const authRouter = Router();

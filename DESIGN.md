@@ -58,6 +58,8 @@ Las confirmaciones de cancelación y liberación usan el tono de peligro. El res
 
 El turno del jugador conserva el código destacado de la confirmación y agrupa fecha, horario y cancha en la misma tarjeta. La búsqueda de recepción mantiene un orden por reserva y apila los datos y las acciones cuando falta ancho.
 
+Liquidaciones agrupa los saldos por origen. La caja del club usa un fondo neutro y los pagos online usan el fondo índigo suave. Los importes tabulares muestran centavos y los estados identifican qué parte del circuito falta completar.
+
 ## Tokens
 
 El archivo [styles.css](apps/web/src/styles.css) es la fuente canónica de variables de ejecución. Las claves de color y radio se corresponden por nombre con `--shift-*`. Las familias son `--shift-font-sans` y `--shift-font-display`, y los límites de página y separación son `--shift-page-max` y `--shift-section-gap`. El mismo archivo adapta las familias y colores principales a Tailwind 4.

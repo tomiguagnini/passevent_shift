@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { db } from '../../db.js';
 import { AppError } from '../../errors.js';
 import { requireAdmin, requireBusinessAccess } from '../auth/access.js';
-import { effectiveBookingStatus, type BookingStatus, type PaymentStatus } from './record.js';
+import { effectiveBookingStatus, paymentStatuses, type BookingStatus, type PaymentStatus } from './record.js';
 import { validate } from './validation.js';
 
 const pageSize = 20;
@@ -14,7 +14,7 @@ const searchSchema = z.strictObject({
   date: z.iso.date('Elegí una fecha válida.').optional(),
   resourceId: z.uuid('Elegí una cancha válida.').optional(),
   bookingStatus: z.enum(['pending', 'confirmed', 'expired', 'cancelled']).optional(),
-  paymentStatus: z.enum(['awaiting_method', 'cash_due', 'cash_paid']).optional(),
+  paymentStatus: z.enum(paymentStatuses).optional(),
   page: z.number().int().min(1).default(1),
 });
 

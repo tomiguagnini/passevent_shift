@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link, NavLink, useLocation, useSearchParams } from 'react-router'
+import { Link, Navigate, NavLink, useLocation, useSearchParams } from 'react-router'
 import { api, ApiError, errorMessage } from '../../shared/api'
 import type { FieldErrors, Session } from '../../shared/api'
 import { Button, Field, focusFirstError, Notice, PageShell, useTitle } from '../../shared/ui'
 import { ClubSettings } from '../club-settings/ClubSettings'
+import { OperatorSettlements } from '../settlements/OperatorSettlements'
+import { SettlementReport } from '../settlements/SettlementReport'
 import { Agenda } from './Agenda'
 import { BookingSearch } from './BookingSearch'
 
@@ -19,7 +21,10 @@ export function Reception() {
   const path = location.pathname.replace(/\/$/, '')
   const settings = path === '/recepcion/configuracion'
   const search = path === '/recepcion/buscar'
-  const heading = settings ? 'Configuración' : search ? 'Buscar reservas' : 'Agenda de recepción'
+  const settlements = path === '/recepcion/liquidaciones'
+  const operator = path === '/recepcion/operador'
+  const heading = operator ? 'Operación de liquidaciones' : settlements ? 'Liquidaciones'
+    : settings ? 'Configuración' : search ? 'Buscar reservas' : 'Agenda de recepción'
   const business = session?.businesses.find((member) => member.id === params.get('club')) ?? session?.businesses[0]
   const expire = useCallback(() => {
     setSession(null)
@@ -74,12 +79,18 @@ export function Reception() {
     )
   }
 
+  if (path === '/recepcion' && session.platformOperator && !business) return <Navigate replace to="/recepcion/operador" />
+
   const query = business ? `?${new URLSearchParams({ club: business.id })}` : ''
   const nav = (
     <nav className="header-navigation" aria-label="Recepción">
-      <NavLink className="header-link" to={`/recepcion${query}`} end>Agenda</NavLink>
-      <NavLink className="header-link" to={`/recepcion/buscar${query}`}>Buscar reservas</NavLink>
-      <NavLink className="header-link" to={`/recepcion/configuracion${query}`}>Configuración</NavLink>
+      {business && <>
+        <NavLink className="header-link" to={`/recepcion${query}`} end>Agenda</NavLink>
+        <NavLink className="header-link" to={`/recepcion/buscar${query}`}>Buscar reservas</NavLink>
+        <NavLink className="header-link" to={`/recepcion/configuracion${query}`}>Configuración</NavLink>
+        <NavLink className="header-link" to={`/recepcion/liquidaciones${query}`}>Liquidaciones</NavLink>
+      </>}
+      {session.platformOperator && <NavLink className="header-link" to="/recepcion/operador">Operador</NavLink>}
       <Button className="header-link" variant="plain" busy={signingOut}
         onClick={() => void signOut()}>Cerrar sesión</Button>
     </nav>
@@ -90,23 +101,27 @@ export function Reception() {
       <main className="page admin-page" id="contenido" tabIndex={-1}>
         <div className="page-heading admin-heading">
           <div>
-            <p className="page-caption">{business?.name ?? 'Recepción'}</p>
+            <p className="page-caption">{operator ? 'PassEvent' : business?.name ?? 'Recepción'}</p>
             <h1>{heading}</h1>
           </div>
           <div className="admin-tools">
-            {session.businesses.length > 1 && (
+            {!operator && session.businesses.length > 1 && (
               <label className="compact-field">Club
                 <select value={business?.id ?? ''} onChange={(event) => switchBusiness(event.target.value)}>
                   {session.businesses.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
                 </select>
               </label>
             )}
-            {business && <Link className="button button-secondary"
+            {!operator && business && <Link className="button button-secondary"
               to={`/club/${encodeURIComponent(business.slug)}`}>Ver página del club</Link>}
           </div>
         </div>
         {logoutError && <Notice tone="error">{logoutError}</Notice>}
-        {!business ? <Notice tone="warning">Tu cuenta no tiene ningún club asignado.</Notice> : settings ? (
+        {operator ? (session.platformOperator ? <OperatorSettlements onSessionExpired={expire} />
+          : <Notice tone="error">Tu cuenta requiere acceso de operador de PassEvent.</Notice>)
+          : !business ? <Notice tone="warning">Tu cuenta no tiene ningún club asignado.</Notice>
+          : settlements ? <SettlementReport key={business.id} businessId={business.id} onSessionExpired={expire} />
+          : settings ? (
           <ClubSettings key={business.id} businessId={business.id} onSessionExpired={expire} />
         ) : search ? (
           <BookingSearch key={business.id} businessId={business.id} onSessionExpired={expire} />
