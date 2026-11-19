@@ -60,6 +60,8 @@ El turno del jugador conserva el código destacado de la confirmación y agrupa 
 
 Liquidaciones agrupa los saldos por origen. La caja del club usa un fondo neutro y los pagos online usan el fondo índigo suave. Los importes tabulares muestran centavos y los estados identifican qué parte del circuito falta completar.
 
+Los paneles autenticados usan un lateral índigo con la cuenta y las secciones que le corresponden. La sección activa lleva una marca amarilla y un fondo visible. En pantallas estrechas, un botón en la cabecera abre el menú lateral y deja todo el ancho libre para el contenido.
+
 ## Tokens
 
 El archivo [styles.css](apps/web/src/styles.css) es la fuente canónica de variables de ejecución. Las claves de color y radio se corresponden por nombre con `--shift-*`. Las familias son `--shift-font-sans` y `--shift-font-display`, y los límites de página y separación son `--shift-page-max` y `--shift-section-gap`. El mismo archivo adapta las familias y colores principales a Tailwind 4.

@@ -1,14 +1,20 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link, Navigate, NavLink, useLocation, useSearchParams } from 'react-router'
+import { Link, Navigate, useLocation, useSearchParams } from 'react-router'
 import { api, ApiError, errorMessage } from '../../shared/api'
 import type { FieldErrors, Session } from '../../shared/api'
 import { Button, Field, focusFirstError, Notice, PageShell, useTitle } from '../../shared/ui'
 import { ClubSettings } from '../club-settings/ClubSettings'
 import { OperatorSettlements } from '../settlements/OperatorSettlements'
+import { SettlementLedger } from '../settlements/SettlementLedger'
 import { SettlementReport } from '../settlements/SettlementReport'
 import { Agenda } from './Agenda'
 import { BookingSearch } from './BookingSearch'
+import { ReceptionShell } from './ReceptionShell'
+
+const receptionHome = '/recepcion'
+const operatorHome = '/recepcion/operador'
+const reconciliationPath = `${operatorHome}/conciliacion`
 
 export function Reception() {
   const [session, setSession] = useState<Session | null>()
@@ -22,8 +28,9 @@ export function Reception() {
   const settings = path === '/recepcion/configuracion'
   const search = path === '/recepcion/buscar'
   const settlements = path === '/recepcion/liquidaciones'
-  const operator = path === '/recepcion/operador'
-  const heading = operator ? 'Operación de liquidaciones' : settlements ? 'Liquidaciones'
+  const reconciliation = path === reconciliationPath
+  const operator = path === operatorHome || reconciliation
+  const heading = reconciliation ? 'Conciliación' : operator ? 'Liquidaciones por club' : settlements ? 'Liquidaciones'
     : settings ? 'Configuración' : search ? 'Buscar reservas' : 'Agenda de recepción'
   const business = session?.businesses.find((member) => member.id === params.get('club')) ?? session?.businesses[0]
   const expire = useCallback(() => {
@@ -79,65 +86,72 @@ export function Reception() {
     )
   }
 
-  if (path === '/recepcion' && session.platformOperator && !business) return <Navigate replace to="/recepcion/operador" />
+  const operatorAccount = session.platformOperator
+  if (path === receptionHome && operatorAccount) return <Navigate replace to={operatorHome} />
 
+  const operatorParams = new URLSearchParams(params)
+  operatorParams.delete('seccion')
+  const operatorSearch = operatorParams.size ? `?${operatorParams}` : ''
+  if (path === operatorHome && params.get('seccion') === 'conciliacion') {
+    return <Navigate replace to={`${reconciliationPath}${operatorSearch}`} />
+  }
   const query = business ? `?${new URLSearchParams({ club: business.id })}` : ''
-  const nav = (
-    <nav className="header-navigation" aria-label="Recepción">
-      {business && <>
-        <NavLink className="header-link" to={`/recepcion${query}`} end>Agenda</NavLink>
-        <NavLink className="header-link" to={`/recepcion/buscar${query}`}>Buscar reservas</NavLink>
-        <NavLink className="header-link" to={`/recepcion/configuracion${query}`}>Configuración</NavLink>
-        <NavLink className="header-link" to={`/recepcion/liquidaciones${query}`}>Liquidaciones</NavLink>
-      </>}
-      {session.platformOperator && <NavLink className="header-link" to="/recepcion/operador">Operador</NavLink>}
-      <Button className="header-link" variant="plain" busy={signingOut}
-        onClick={() => void signOut()}>Cerrar sesión</Button>
-    </nav>
-  )
+  const items = operatorAccount ? [
+    { label: 'Liquidaciones por club', to: `${operatorHome}${operatorSearch}` },
+    { label: 'Conciliación', to: `${reconciliationPath}${operatorSearch}` },
+  ] : business ? [
+    { label: 'Agenda', to: `${receptionHome}${query}` },
+    { label: 'Buscar reservas', to: `/recepcion/buscar${query}` },
+    { label: 'Configuración', to: `/recepcion/configuracion${query}` },
+    { label: 'Liquidaciones', to: `/recepcion/liquidaciones${query}` },
+  ] : []
+  const clubPage = !operatorAccount && !operator && business
 
   return (
-    <PageShell reception navigation={nav}>
+    <ReceptionShell title={operatorAccount ? 'Operador' : 'Recepción'} home={operatorAccount ? operatorHome : receptionHome}
+      items={items} email={session.admin.email} signingOut={signingOut} onSignOut={() => void signOut()}>
       <main className="page admin-page" id="contenido" tabIndex={-1}>
         <div className="page-heading admin-heading">
           <div>
-            <p className="page-caption">{operator ? 'PassEvent' : business?.name ?? 'Recepción'}</p>
+            {operatorAccount ? <p className="page-caption">PassEvent</p> : clubPage && <p className="page-caption">{clubPage.name}</p>}
             <h1>{heading}</h1>
           </div>
-          <div className="admin-tools">
-            {!operator && session.businesses.length > 1 && (
-              <label className="compact-field">Club
-                <select value={business?.id ?? ''} onChange={(event) => switchBusiness(event.target.value)}>
+          {clubPage && <div className="admin-tools">
+            {session.businesses.length > 1 && (
+              <div className="compact-field">
+                <label htmlFor="reception-club">Club</label>
+                <select id="reception-club" value={clubPage.id} onChange={(event) => switchBusiness(event.target.value)}>
                   {session.businesses.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
                 </select>
-              </label>
+              </div>
             )}
-            {!operator && business && <Link className="button button-secondary"
-              to={`/club/${encodeURIComponent(business.slug)}`}>Ver página del club</Link>}
-          </div>
+            <Link className="button button-secondary" to={`/club/${encodeURIComponent(clubPage.slug)}`}>Ver página del club</Link>
+          </div>}
         </div>
         {logoutError && <Notice tone="error">{logoutError}</Notice>}
-        {operator ? (session.platformOperator ? <OperatorSettlements onSessionExpired={expire} />
+        {operator ? (operatorAccount ? (reconciliation
+          ? <SettlementLedger onSessionExpired={expire} />
+          : <OperatorSettlements onSessionExpired={expire} />)
           : <AccountAccessNotice busy={signingOut} onSwitch={() => void signOut()}
               destination={business ? { path: `/recepcion${query}`, label: 'Ir a la agenda' } : undefined}>
               Esta sección requiere una cuenta de operador de PassEvent.
             </AccountAccessNotice>)
-          : !business ? <AccountAccessNotice busy={signingOut} onSwitch={() => void signOut()}
-              destination={session.platformOperator ? { path: '/recepcion/operador', label: 'Ir al panel de operador' } : undefined}>
-              {session.platformOperator
+          : !clubPage ? <AccountAccessNotice busy={signingOut} onSwitch={() => void signOut()}
+              destination={operatorAccount ? { path: operatorHome, label: 'Ir al panel de operador' } : undefined}>
+              {operatorAccount
                 ? 'Ingresaste como operador de PassEvent. Para abrir esta sección, usá una cuenta de recepción del club.'
                 : `La cuenta ${session.admin.email} necesita acceso a un club. Pedí que te asignen uno o cambiá de cuenta.`}
             </AccountAccessNotice>
-          : settlements ? <SettlementReport key={business.id} businessId={business.id} onSessionExpired={expire} />
+          : settlements ? <SettlementReport key={clubPage.id} businessId={clubPage.id} onSessionExpired={expire} />
           : settings ? (
-          <ClubSettings key={business.id} businessId={business.id} onSessionExpired={expire} />
+          <ClubSettings key={clubPage.id} businessId={clubPage.id} onSessionExpired={expire} />
         ) : search ? (
-          <BookingSearch key={business.id} businessId={business.id} onSessionExpired={expire} />
+          <BookingSearch key={clubPage.id} businessId={clubPage.id} onSessionExpired={expire} />
         ) : (
-          <Agenda key={business.id} businessId={business.id} onSessionExpired={expire} />
+          <Agenda key={clubPage.id} businessId={clubPage.id} onSessionExpired={expire} />
         )}
       </main>
-    </PageShell>
+    </ReceptionShell>
   )
 }
 

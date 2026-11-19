@@ -10,32 +10,41 @@ export function useTitle(title: string) {
   }, [title])
 }
 
-export function PageShell({ children, reception = false, navigation }: {
+export function Wordmark({ to }: { to: string }) {
+  return (
+    <Link to={to} className="wordmark" aria-label="PassEvent Shift">
+      <span className="brand-court" aria-hidden="true" />
+      <span>PassEvent <strong>Shift</strong></span>
+    </Link>
+  )
+}
+
+export function SkipToContent() {
+  return <a className="skip-link" href="#contenido" onClick={(event) => {
+    const content = document.getElementById('contenido')
+    if (content) {
+      event.preventDefault()
+      content.focus()
+    }
+  }}>Saltar al contenido</a>
+}
+
+export function PageShell({ children, reception = false }: {
   children: ReactNode
   reception?: boolean
-  navigation?: ReactNode
 }) {
   const supportPhone = import.meta.env.VITE_PASSEVENT_WHATSAPP as string | undefined
   const supportLink = whatsappLink(supportPhone)
 
   return (
     <>
-      <a className="skip-link" href="#contenido" onClick={(event) => {
-        const content = document.getElementById('contenido')
-        if (content) {
-          event.preventDefault()
-          content.focus()
-        }
-      }}>Saltar al contenido</a>
+      <SkipToContent />
       <header className="site-header">
         <div className="site-header-inner">
-          <Link to={reception ? '/recepcion' : '/'} className="wordmark" aria-label="PassEvent Shift">
-            <span className="brand-court" aria-hidden="true" />
-            <span>PassEvent <strong>Shift</strong></span>
-          </Link>
-          {navigation ?? <Link className="header-link" to={reception ? '/' : '/recepcion'}>
+          <Wordmark to={reception ? '/recepcion' : '/'} />
+          <Link className="header-link" to={reception ? '/' : '/recepcion'}>
             {reception ? 'Reservas' : 'Recepción'}
-          </Link>}
+          </Link>
         </div>
       </header>
       {children}
@@ -62,12 +71,13 @@ export function Button({ children, busy, variant = 'primary', className = '', di
   )
 }
 
-export function Dialog({ title, children, onDismiss, describedBy, className = '' }: {
+export function Dialog({ title, children, onDismiss, describedBy, className = '', dismissOnBackdrop = false }: {
   title: string
   children: ReactNode
   onDismiss: () => void
   describedBy?: string
   className?: string
+  dismissOnBackdrop?: boolean
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const id = useId()
@@ -87,7 +97,13 @@ export function Dialog({ title, children, onDismiss, describedBy, className = ''
 
   return (
     <dialog ref={dialog} className={`panel shift-dialog ${className}`} aria-labelledby={id} aria-describedby={describedBy}
-      onCancel={(event) => { event.preventDefault(); onDismiss() }}>
+      onCancel={(event) => { event.preventDefault(); onDismiss() }}
+      onClick={dismissOnBackdrop ? (event) => {
+        if (event.target !== event.currentTarget) return
+        const bounds = event.currentTarget.getBoundingClientRect()
+        if (event.clientX < bounds.left || event.clientX > bounds.right
+          || event.clientY < bounds.top || event.clientY > bounds.bottom) onDismiss()
+      } : undefined}>
       <h2 id={id} tabIndex={-1}>{title}</h2>
       {children}
     </dialog>
