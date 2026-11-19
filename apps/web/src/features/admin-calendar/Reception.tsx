@@ -118,8 +118,16 @@ export function Reception() {
         </div>
         {logoutError && <Notice tone="error">{logoutError}</Notice>}
         {operator ? (session.platformOperator ? <OperatorSettlements onSessionExpired={expire} />
-          : <Notice tone="error">Tu cuenta requiere acceso de operador de PassEvent.</Notice>)
-          : !business ? <Notice tone="warning">Tu cuenta no tiene ningún club asignado.</Notice>
+          : <AccountAccessNotice busy={signingOut} onSwitch={() => void signOut()}
+              destination={business ? { path: `/recepcion${query}`, label: 'Ir a la agenda' } : undefined}>
+              Esta sección requiere una cuenta de operador de PassEvent.
+            </AccountAccessNotice>)
+          : !business ? <AccountAccessNotice busy={signingOut} onSwitch={() => void signOut()}
+              destination={session.platformOperator ? { path: '/recepcion/operador', label: 'Ir al panel de operador' } : undefined}>
+              {session.platformOperator
+                ? 'Ingresaste como operador de PassEvent. Para abrir esta sección, usá una cuenta de recepción del club.'
+                : `La cuenta ${session.admin.email} necesita acceso a un club. Pedí que te asignen uno o cambiá de cuenta.`}
+            </AccountAccessNotice>
           : settlements ? <SettlementReport key={business.id} businessId={business.id} onSessionExpired={expire} />
           : settings ? (
           <ClubSettings key={business.id} businessId={business.id} onSessionExpired={expire} />
@@ -130,6 +138,23 @@ export function Reception() {
         )}
       </main>
     </PageShell>
+  )
+}
+
+function AccountAccessNotice({ children, busy, onSwitch, destination }: {
+  children: string
+  busy: boolean
+  onSwitch: () => void
+  destination?: { path: string; label: string }
+}) {
+  return (
+    <Notice tone="warning">
+      <p>{children}</p>
+      <div className="inline-actions">
+        <Button busy={busy} onClick={onSwitch}>Cambiar de cuenta</Button>
+        {destination && <Link className="button button-secondary" to={destination.path}>{destination.label}</Link>}
+      </div>
+    </Notice>
   )
 }
 

@@ -21,6 +21,7 @@ Los criterios de reserva, ocupación, efectivo y membresía provienen del plan d
 | Confirmar en efectivo | Código de turno en el resumen y aviso de pago en cancha | La API autoriza y confirma. Si falla la conexión, se mantienen los datos para volver a intentar. |
 | Volver a elegir | Se libera la retención activa y se actualiza la disponibilidad | La API expira la retención si se cierra la página sin liberarla. |
 | Iniciar sesión | Acceso a la agenda mediante cookie de sesión | Las credenciales quedan en el formulario durante un error. Una sesión vencida vuelve al ingreso. |
+| Abrir una sección con otra cuenta | El aviso explica qué acceso requiere la sección. Si hay un panel disponible, ofrece abrirlo. | Cambiar de cuenta vuelve al ingreso en la misma página. |
 | Guardar ajustes | Se actualiza la configuración y se confirma junto al formulario | Los datos se mantienen ante un error. Un cambio de cancha usa el guardado explícito. |
 | Cargar un turno manual, bloqueo o fijo | Se revisa cancha, fecha y horario. Al guardar, la agenda muestra el item en la fecha elegida. | Los conflictos de vista previa o al guardar detallan fecha, hora y tipo de ocupación. Los campos conservan sus valores para corregirlos. |
 | Editar o liberar un turno fijo | Recepción elige una fecha o esa fecha y las siguientes. La confirmación muestra el alcance y la agenda se actualiza. | La API vuelve a verificar conflictos al aplicar y devuelve detalles de los horarios ocupados. |
