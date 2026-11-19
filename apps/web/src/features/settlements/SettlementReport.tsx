@@ -7,7 +7,6 @@ import { argentinaToday, financialDay, financialInstant, frequencies, isSettleme
 import type { Frequency, Report, SettlementPeriod, SettlementPreview } from './model'
 import { ClosingStatus, LoadError, Pagination, SettlementLines, SettlementTotals, useSettlementQuery } from './settlement-ui'
 import { SettlementDetail } from './SettlementDetail'
-import { ServiceFeeForm } from './ServiceFeeForm'
 
 interface Props {
   businessId: string
@@ -93,14 +92,6 @@ export function SettlementReport({ businessId, operator = false, onSessionExpire
       {query.error && <LoadError error={query.error} onRetry={query.reload} />}
       {!value && query.loading && <Notice>Cargando el informe…</Notice>}
       {value && <>
-        {operator && value.serviceFee && <ServiceFeeForm current={value.serviceFee} path={base} onSessionExpired={onSessionExpired}
-          onSaved={() => {
-            setPreviewRequest(undefined)
-            setCloseRequest(undefined)
-            setStale(false)
-            setSuccess('Guardaste el costo de servicio del club.')
-            query.reload()
-          }} />}
         <section className="panel" aria-labelledby="settlement-amounts-title">
           <div className="section-heading">
             <div><h2 id="settlement-amounts-title">Saldos del período</h2>
@@ -120,7 +111,7 @@ export function SettlementReport({ businessId, operator = false, onSessionExpire
           {preview.loading && <Notice>Calculando el cierre…</Notice>}
           {preview.value && !preview.loading && <div className="form-stack">
             <p className="muted">Período del {financialDay(preview.value.from)} al {financialDay(preview.value.to)}</p>
-            <SettlementTotals totals={preview.value.totals} serviceFee={preview.value.serviceFee} />
+            <SettlementTotals totals={preview.value.totals} />
             <SettlementLines lines={preview.value.lines} />
             {preview.value.totals.netCents < 0 && <Notice tone="warning">El saldo queda a compensar en un próximo cierre.</Notice>}
             {preview.value.lines.length > 0 && preview.value.totals.netCents >= 0 && (
@@ -277,8 +268,8 @@ function ReportTotals({ totals }: { totals: Report['totals'] }) {
           <div><dt>Liquidado, pendiente de transferir</dt><dd>{money(totals.pendingTransferCents)}</dd></div>
           <div><dt>Transferido</dt><dd>{money(totals.transferredCents)}</dd></div>
         </dl>
-        {totals.estimatedServiceFeeCents > 0 && <p className="muted period-hint">
-          Al saldo disponible se le descontaron {money(totals.estimatedServiceFeeCents)} de costo de servicio estimado para este período.
+        {totals.serviceFeeCents !== 0 && <p className="muted period-hint">
+          Costo de servicio de los movimientos disponibles {money(totals.serviceFeeCents)}.
         </p>}
       </div>
       <div>
@@ -329,7 +320,7 @@ function CloseConfirmation({ path, preview, requestId, onClose, onSaved, onStale
         <p id="settlement-close-text">Se fija el detalle del período y sus movimientos quedan asignados a este cierre.</p>
         <dl className="operation-summary settlements-summary">
           <div><dt>Período</dt><dd>{financialDay(preview.from)} al {financialDay(preview.to)}</dd></div>
-          {preview.totals.serviceFeeCents > 0 && <div><dt>Costo de servicio</dt><dd>{money(preview.totals.serviceFeeCents)}</dd></div>}
+          {preview.totals.serviceFeeCents !== 0 && <div><dt>Costo de servicio</dt><dd>{money(preview.totals.serviceFeeCents)}</dd></div>}
           <div><dt>Neto del club</dt><dd>{money(preview.totals.netCents)}</dd></div>
         </dl>
         {error && <Notice tone="error">{error}</Notice>}

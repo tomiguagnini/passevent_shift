@@ -59,10 +59,10 @@ async function ensureBooking(
   await db.query(`
     INSERT INTO bookings (
       id, code, status, payment_status, price_cents, source, created_by, confirmed_at,
-      customer_name, customer_phone, customer_email
+      customer_name, customer_phone, customer_email, online_service_rate_bps
     ) VALUES (
       $id, $code, 'confirmed', 'cash_due', $priceCents, 'manual', $adminId, $confirmedAt,
-      'Titular de prueba', '+5491100000000', 'liquidaciones@example.test'
+      'Titular de prueba', '+5491100000000', 'liquidaciones@example.test', 0
     )
   `, { bind: { id, code, priceCents, adminId, confirmedAt: now.toJSDate() }, transaction });
   return { id, code, confirmedAt: now.toJSDate() };

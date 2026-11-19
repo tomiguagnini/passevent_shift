@@ -4,8 +4,7 @@ export const settlementTimeZone = 'America/Argentina/Buenos_Aires';
 export type Frequency = 'daily' | 'weekly' | 'monthly';
 export type Period = { from: string; to: string };
 export type ClosingStatus = 'pending_transfer' | 'transferred' | 'balanced';
-export type ServiceFee = { fixedCents: number; rateBps: number };
-export type Business = { id: string; name: string; slug: string; frequency: Frequency; serviceFee: ServiceFee };
+export type Business = { id: string; name: string; slug: string; frequency: Frequency; visibleRateBps: number | null };
 
 type LineText = {
   movementId: string;
@@ -24,6 +23,7 @@ type LineValues<Cents, Timestamp> = LineText & {
   grossCents: Cents;
   providerFeeCents: Cents;
   platformFeeCents: Cents;
+  onlineServiceFeeCents: Cents;
   netCents: Cents;
 };
 
@@ -34,8 +34,6 @@ type ClosingValues<Cents, Timestamp> = Period & {
   id: string;
   status: ClosingStatus;
   netCents: Cents;
-  serviceFee: ServiceFee;
-  serviceFeeCents: Cents;
   closedAt: Timestamp;
   transferredOn: string | null;
   transferredAmountCents: Cents | null;
@@ -43,7 +41,7 @@ type ClosingValues<Cents, Timestamp> = Period & {
   transferredAt: Timestamp | null;
 };
 
-export type ClosingRow = ClosingValues<string, Date>;
+export type ClosingRow = ClosingValues<string, Date> & { legacyServiceFeeCents: string };
 
 export function cents(raw: bigint | string): number {
   const value = Number(raw);
@@ -61,36 +59,26 @@ export function lineView(row: LineRow): SettlementLine {
     grossCents: cents(row.grossCents),
     providerFeeCents: cents(row.providerFeeCents),
     platformFeeCents: cents(row.platformFeeCents),
+    onlineServiceFeeCents: cents(row.onlineServiceFeeCents),
     netCents: cents(row.netCents),
   };
 }
 
-export function closingView(row: ClosingRow): ClosingValues<number, string> {
+export function closingView({ legacyServiceFeeCents: _legacyServiceFeeCents, ...row }: ClosingRow): ClosingValues<number, string> {
   return {
     ...row,
     netCents: cents(row.netCents),
-    serviceFeeCents: cents(row.serviceFeeCents),
     closedAt: row.closedAt.toISOString(),
     transferredAt: row.transferredAt?.toISOString() ?? null,
     transferredAmountCents: row.transferredAmountCents === null ? null : cents(row.transferredAmountCents),
   };
 }
 
-export function calculateServiceFee(grossOnlineCents: bigint, serviceFee: ServiceFee): bigint {
-  if (grossOnlineCents <= 0n) return 0n;
-  if (serviceFee.fixedCents > 0) return BigInt(serviceFee.fixedCents);
-  return (grossOnlineCents * BigInt(serviceFee.rateBps) + 5_000n) / 10_000n;
-}
-
-export function deductServiceFee(totals: ReturnType<typeof summarize>, fee: bigint) {
-  return { ...totals, serviceFeeCents: cents(fee), netCents: cents(BigInt(totals.netCents) - fee) };
-}
-
-export function summarize(lines: SettlementLine[], from: string) {
+export function summarize(lines: SettlementLine[], from: string, legacyServiceFee = 0n) {
   const totals = {
     grossOnlineCents: 0n, refundsCents: 0n, chargebacksCents: 0n,
     providerFeesCents: 0n, providerFeesClubCents: 0n, platformFeesCents: 0n,
-    cashFeesCents: 0n, carryoverCents: 0n, netCents: 0n,
+    cashFeesCents: 0n, carryoverCents: 0n, serviceFeeCents: legacyServiceFee, netCents: -legacyServiceFee,
   };
   for (const line of lines) {
     const gross = BigInt(line.grossCents);
@@ -104,6 +92,7 @@ export function summarize(lines: SettlementLine[], from: string) {
     if (line.providerFeeBearer === 'club') totals.providerFeesClubCents += providerFee;
     if (line.kind === 'cash_commission') totals.cashFeesCents += platformFee;
     else totals.platformFeesCents += platformFee;
+    totals.serviceFeeCents += BigInt(line.onlineServiceFeeCents);
     if (line.effectiveOn < from) totals.carryoverCents += net;
     totals.netCents += net;
   }
@@ -116,6 +105,7 @@ export function summarize(lines: SettlementLine[], from: string) {
     providerFeesClubCents: cents(totals.providerFeesClubCents),
     platformFeesCents: cents(totals.platformFeesCents),
     cashFeesCents: cents(totals.cashFeesCents),
+    serviceFeeCents: cents(totals.serviceFeeCents),
     carryoverCents: cents(totals.carryoverCents),
     netCents: cents(totals.netCents),
   };

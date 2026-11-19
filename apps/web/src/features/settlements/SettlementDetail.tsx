@@ -51,7 +51,7 @@ export function SettlementDetail({ path, operator, onClose, onTransferred, onSes
             {closing.transferredAmountCents != null && <div><dt>Importe transferido</dt><dd>{money(closing.transferredAmountCents)}</dd></div>}
             {closing.transferredAt && <div><dt>Fecha de registro</dt><dd>{financialInstant(closing.transferredAt)}</dd></div>}
           </dl>
-          <SettlementTotals totals={detail.totals} serviceFee={closing.serviceFee} />
+          <SettlementTotals totals={detail.totals} />
           <SettlementLines lines={detail.lines} />
           <div className="inline-actions">
             {operator && closing.status === 'pending_transfer' && closing.netCents > 0 &&

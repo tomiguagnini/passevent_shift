@@ -124,11 +124,12 @@ export function Field({ label, hint, error, ...props }: InputHTMLAttributes<HTML
   id: string
 }) {
   const guidance = error || hint
+  const description = [props['aria-describedby'], guidance && `${props.id}-hint`].filter(Boolean).join(' ')
   return (
     <div className="field">
       <label htmlFor={props.id}>{label}</label>
       <input {...props} aria-invalid={error ? true : undefined}
-        aria-describedby={guidance ? `${props.id}-hint` : undefined} />
+        aria-describedby={description || undefined} />
       {guidance && <span id={`${props.id}-hint`} className={error ? 'field-error' : 'muted'}>{guidance}</span>}
     </div>
   )

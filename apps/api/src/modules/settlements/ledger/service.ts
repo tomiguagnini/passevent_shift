@@ -1,6 +1,7 @@
 import type { Transaction } from 'sequelize';
 import { db } from '../../../db.js';
 import { AppError } from '../../../errors.js';
+import { priceOnlineBooking, readOnlineServicePolicy } from '../online-pricing.js';
 import {
   adjustedGross, approveOnlinePayment, assignDeposit, findCashReceipt, findDeposit, findMovement, insertMovement,
   listDeposits, listMovements, lockBooking, lockDepositMovements, lockOriginalPayment, lockReference, saveDeposit,
@@ -52,7 +53,8 @@ async function prepareMovement(input: MovementInput, transaction: Transaction): 
     if (receipt.commissioned) throw new AppError(409, 'CASH_COMMISSION_EXISTS', 'Ese cobro en efectivo ya tiene una comisión registrada.');
     return {
       ...common, bookingId: booking.id, businessId: booking.businessId, cashReceiptId: receipt.id, provider: cashProvider,
-      grossCents: 0, providerFeeCents: 0, providerFeeBearer: 'passevent', bankNetCents: 0, clubNetCents: -input.platformFeeCents,
+      grossCents: 0, providerFeeCents: 0, providerFeeBearer: 'passevent', onlineServiceFeeCents: 0,
+      bankNetCents: 0, clubNetCents: -input.platformFeeCents,
     };
   }
 
@@ -60,27 +62,45 @@ async function prepareMovement(input: MovementInput, transaction: Transaction): 
   const signedGross = BigInt(grossCents) * (input.kind === 'payment' ? 1n : -1n);
   const bankNetCents = toCents(signedGross - BigInt(providerFeeCents));
   const clubProviderFee = providerFeeBearer === 'club' ? BigInt(providerFeeCents) : 0n;
-  const clubNetCents = toCents(signedGross - clubProviderFee - BigInt(platformFeeCents));
-  const online = { ...common, provider, grossCents, providerFeeCents, providerFeeBearer, bankNetCents, clubNetCents };
+  const clubNetBeforeService = signedGross - clubProviderFee - BigInt(platformFeeCents);
+  const online = { ...common, provider, grossCents, providerFeeCents, providerFeeBearer, bankNetCents };
   if (input.kind === 'payment') {
     const booking = await lockBooking(input.bookingCode, transaction);
     if (!booking) throw new AppError(404, 'BOOKING_NOT_FOUND', 'No encontramos la reserva con ese código.');
     if (booking.status !== 'confirmed' || booking.paymentStatus !== 'cash_due') {
       throw new AppError(409, 'BOOKING_NOT_PAYABLE', 'La reserva debe estar confirmada y con el cobro pendiente.');
     }
-    if (booking.priceCents !== grossCents) {
-      throw new AppError(409, 'ONLINE_AMOUNT_MISMATCH', 'El importe bruto tiene que coincidir con el precio de la reserva.');
+    const policy = booking.onlineRateBps === null
+      ? await readOnlineServicePolicy(booking.businessId, transaction)
+      : { rateBps: booking.onlineRateBps, visible: booking.onlineServiceVisible };
+    const { checkout, serviceFeeCents } = priceOnlineBooking(booking.priceCents, policy);
+    if (checkout.totalCents !== grossCents) {
+      const expected = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(checkout.totalCents / 100);
+      throw new AppError(409, 'ONLINE_AMOUNT_MISMATCH', `El importe bruto esperado para esta reserva es ${expected}.`,
+        undefined, { expectedGrossCents: checkout.totalCents });
     }
-    return { ...online, bookingId: booking.id, businessId: booking.businessId };
+    return {
+      ...online, bookingId: booking.id, businessId: booking.businessId, onlineServiceFeeCents: serviceFeeCents,
+      clubNetCents: toCents(clubNetBeforeService - BigInt(serviceFeeCents)),
+    };
   }
 
   const original = await lockOriginalPayment(provider, input.originalReference, transaction);
   if (!original) throw new AppError(404, 'ORIGINAL_PAYMENT_NOT_FOUND', 'No encontramos ese pago del proveedor.');
   const prior = await adjustedGross(original.id, transaction);
-  if (prior + BigInt(grossCents) > BigInt(original.grossCents)) {
+  const originalGross = BigInt(original.grossCents);
+  const adjusted = prior + BigInt(grossCents);
+  if (adjusted > originalGross) {
     throw new AppError(409, 'ADJUSTMENT_EXCEEDS_PAYMENT', 'La suma de devoluciones y contracargos supera el pago original.');
   }
-  return { ...online, bookingId: original.bookingId, businessId: original.businessId, originalMovementId: original.id };
+  // Calculate from cumulative refunds so cent rounding cannot return more than the original fee.
+  const originalServiceFee = BigInt(original.onlineServiceFeeCents);
+  const previousReversal = (prior * originalServiceFee + originalGross / 2n) / originalGross;
+  const reversal = (adjusted * originalServiceFee + originalGross / 2n) / originalGross - previousReversal;
+  return {
+    ...online, bookingId: original.bookingId, businessId: original.businessId, originalMovementId: original.id,
+    onlineServiceFeeCents: toCents(-reversal), clubNetCents: toCents(clubNetBeforeService + reversal),
+  };
 }
 
 export async function recordSettlementMovement(operatorId: string, input: MovementInput) {

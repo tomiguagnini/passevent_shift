@@ -80,7 +80,7 @@ El lote simulado de **$145.500** deja **$97.000** disponibles para Club Liquidac
 
 Al conciliar, el importe bancario debe coincidir con la suma neta de las referencias del lote. Los lotes con diferencias se guardan en revisión. La vista previa de cierre aplica las deducciones registradas por movimiento e incluye los saldos anteriores pendientes. Los saldos negativos quedan a compensar con un próximo ingreso.
 
-En **Liquidaciones por club**, el operador puede configurar un **Costo de servicio**. El fijo se descuenta una vez por liquidación con cobros online. Si el fijo es cero, se aplica el porcentaje al bruto online de ese cierre. Dos valores en cero dejan el servicio sin cargo. Cada cierre conserva el costo aplicado y lo muestra en el detalle y en el CSV.
+En **Liquidaciones por club**, el operador define un porcentaje general y puede configurar un recargo visible para cada club. Con un recargo visible del 5% sobre un turno de $10.000, el detalle del pago online muestra $500 de costo de servicio y $10.500 de total. Si el recargo queda vacío o en 0, el cliente ve un total de $10.000 y el porcentaje general se descuenta del bruto online del club. El porcentaje general comienza en 0 hasta que el operador lo configure. Cada movimiento conserva el cargo aplicado y lo informa en la liquidación y su CSV. Las devoluciones y los contracargos revierten el cargo de servicio en proporción al monto ajustado. La cotización está preparada para el futuro checkout con Nave.
 
 ## Pruebas
 

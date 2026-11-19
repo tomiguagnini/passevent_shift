@@ -1,6 +1,6 @@
 import { QueryTypes, Transaction } from 'sequelize';
 import { db } from '../../../db.js';
-import { calculateServiceFee, cents, closingView, settlementTimeZone, type ClosingRow, type Period } from './model.js';
+import { cents, closingView, settlementTimeZone, type ClosingRow, type Period } from './model.js';
 import { closingFields, effectiveDate, getBusiness, isEligible } from './store.js';
 
 const pageSize = 20;
@@ -10,7 +10,7 @@ const matchesPeriod = `c.business_id = $businessId AND
 type ReportTotals = {
   onlinePendingCents: string;
   availableCents: string;
-  availableGrossCents: string;
+  serviceFeeCents: string;
   pendingTransferCents: string;
   transferredCents: string;
   cashCollectedCents: string;
@@ -19,7 +19,7 @@ type ReportTotals = {
 
 export async function settlementReport(businessId: string, { from, to }: Period, requestedPage: number) {
   return db.transaction({ isolationLevel: Transaction.ISOLATION_LEVELS.REPEATABLE_READ }, async (transaction) => {
-    const { frequency, serviceFee } = await getBusiness(businessId, transaction);
+    const { frequency } = await getBusiness(businessId, transaction);
     const reportOptions = { type: QueryTypes.SELECT, transaction, bind: { businessId, from, to } } as const;
     const [amounts] = await db.query<ReportTotals>(`
       WITH bounds AS (
@@ -27,7 +27,7 @@ export async function settlementReport(businessId: string, { from, to }: Period,
           ($to::date + 1)::timestamp AT TIME ZONE $timeZone::text AS ends
       ), available AS (
         SELECT coalesce(sum(m.club_net_cents), 0)::text AS net,
-          coalesce(sum(m.gross_cents) FILTER (WHERE m.kind = 'payment'), 0)::text AS gross
+          coalesce(sum(m.online_service_fee_cents), 0)::text AS service
         FROM settlement_movements m LEFT JOIN settlement_deposits d ON d.id = m.deposit_id
         WHERE m.business_id = $businessId AND ${isEligible} AND (${effectiveDate}) BETWEEN $from AND $to
       )
@@ -37,7 +37,7 @@ export async function settlementReport(businessId: string, { from, to }: Period,
         WHERE m.business_id = $businessId AND m.kind <> 'cash_commission'
           AND d.status IS DISTINCT FROM 'reconciled' AND m.occurred_at >= starts AND m.occurred_at < ends
       ), 0)::text AS "onlinePendingCents",
-      available.net AS "availableCents", available.gross AS "availableGrossCents",
+      available.net AS "availableCents", available.service AS "serviceFeeCents",
       COALESCE((
         SELECT sum(c.net_cents) FROM settlement_closings c
         WHERE c.business_id = $businessId AND c.status = 'pending_transfer' AND c.period_to BETWEEN $from AND $to
@@ -70,13 +70,12 @@ export async function settlementReport(businessId: string, { from, to }: Period,
       LIMIT $pageSize OFFSET $offset
     `, { ...reportOptions, bind: { ...reportOptions.bind, pageSize, offset: (page - 1) * pageSize } });
 
-    const estimatedServiceFee = calculateServiceFee(BigInt(amounts.availableGrossCents), serviceFee);
     return {
-      from, to, frequency, serviceFee,
+      from, to, frequency,
       totals: {
         onlinePendingCents: cents(amounts.onlinePendingCents),
-        availableCents: cents(BigInt(amounts.availableCents) - estimatedServiceFee),
-        estimatedServiceFeeCents: cents(estimatedServiceFee),
+        availableCents: cents(amounts.availableCents),
+        serviceFeeCents: cents(amounts.serviceFeeCents),
         pendingTransferCents: cents(amounts.pendingTransferCents),
         transferredCents: cents(amounts.transferredCents),
         cashCollectedCents: cents(amounts.cashCollectedCents),

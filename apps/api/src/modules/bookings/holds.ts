@@ -7,6 +7,7 @@ import { bookingManagementPath } from '../booking-access/token.js';
 import { materializeResourceFixed } from '../fixed/service.js';
 import { enqueueBookingNotice } from '../notifications/outbox.js';
 import { closeExpiredHolds, isOccupancyConflict, lockResource } from '../scheduling/occupancy.js';
+import { priceOnlineBooking, readOnlineServicePolicy } from '../settlements/online-pricing.js';
 import { newBookingCode, type BookingStatus, type Customer, type PaymentStatus } from './record.js';
 
 type HoldAccess = { slug: string; bookingId: string; token: string };
@@ -41,6 +42,7 @@ export async function createHold(input: { slug: string; resourceId: string; star
       if (!slot.cashEnabled) throw cashDisabled();
       await materializeResourceFixed(slot.resourceId, slot.timeZone, transaction);
       await closeExpiredHolds(transaction, slot);
+      const policy = await readOnlineServicePolicy(slot.businessId, transaction);
 
       const [hold] = await db.query<{ expiresAt: Date }>(`
         WITH occupied AS (
@@ -49,8 +51,9 @@ export async function createHold(input: { slug: string; resourceId: string; star
               clock_timestamp() + $holdMinutes::int * interval '1 minute')
           RETURNING id, expires_at
         ), booked AS (
-          INSERT INTO bookings (id, code, access_token_hash, status, payment_status, price_cents)
-          SELECT id, $code, $tokenHash, 'pending', 'awaiting_method', $priceCents FROM occupied
+          INSERT INTO bookings (id, code, access_token_hash, status, payment_status, price_cents,
+              online_service_rate_bps, online_service_visible)
+          SELECT id, $code, $tokenHash, 'pending', 'awaiting_method', $priceCents, $rateBps, $visible FROM occupied
           RETURNING id
         )
         SELECT o.expires_at AS "expiresAt" FROM occupied o JOIN booked b USING (id)
@@ -60,13 +63,14 @@ export async function createHold(input: { slug: string; resourceId: string; star
         bind: {
           bookingId, code, tokenHash: hashToken(token), resourceId: slot.resourceId,
           startsAt: slot.startsAt, endsAt: slot.endsAt, holdMinutes: slot.holdMinutes,
-          priceCents: slot.priceCents,
+          priceCents: slot.priceCents, ...policy,
         },
       });
 
       return {
         bookingId, token, expiresAt: hold.expiresAt.toISOString(),
         startsAt: slot.startsAt, endsAt: slot.endsAt, priceCents: slot.priceCents,
+        onlineQuote: priceOnlineBooking(slot.priceCents, policy).checkout,
       };
     });
   } catch (error) {

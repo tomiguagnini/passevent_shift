@@ -37,6 +37,7 @@ export type NewMovement = {
   providerFeeCents: number;
   providerFeeBearer: FeeBearer;
   platformFeeCents: number;
+  onlineServiceFeeCents: number;
   bankNetCents: number;
   clubNetCents: number;
 };
@@ -64,9 +65,13 @@ type LockedBooking = {
   status: string;
   paymentStatus: string;
   priceCents: number;
+  onlineRateBps: number | null;
+  onlineServiceVisible: boolean;
 };
 
-type OriginalPayment = { id: string; businessId: string; bookingId: string; grossCents: string };
+type OriginalPayment = {
+  id: string; businessId: string; bookingId: string; grossCents: string; onlineServiceFeeCents: string;
+};
 type DepositMovement = { id: string; reference: string; bankNetCents: string; depositId: string | null };
 
 const movementColumns = `m.id, m.business_id AS "businessId", c.name AS "businessName", b.code AS "bookingCode",
@@ -103,7 +108,8 @@ export async function lockBooking(code: string, transaction: Transaction) {
 
   // Inspect payment state after the same occupancy lock used by reception.
   const [booking] = await db.query<LockedBooking>(`
-    SELECT b.id, r.business_id AS "businessId", b.status, b.payment_status AS "paymentStatus", b.price_cents AS "priceCents"
+    SELECT b.id, r.business_id AS "businessId", b.status, b.payment_status AS "paymentStatus", b.price_cents AS "priceCents",
+        b.online_service_rate_bps AS "onlineRateBps", b.online_service_visible AS "onlineServiceVisible"
     FROM bookings b JOIN occupancies o ON o.id = b.id JOIN resources r ON r.id = o.resource_id
     WHERE b.id = $id
   `, { bind: { id: occupancy.id }, type: QueryTypes.SELECT, transaction });
@@ -118,7 +124,8 @@ export async function approveOnlinePayment(bookingId: string, transaction: Trans
 
 export async function lockOriginalPayment(provider: string, reference: string, transaction: Transaction) {
   const [payment] = await db.query<OriginalPayment>(`
-    SELECT id, business_id AS "businessId", booking_id AS "bookingId", gross_cents AS "grossCents"
+    SELECT id, business_id AS "businessId", booking_id AS "bookingId", gross_cents AS "grossCents",
+        online_service_fee_cents AS "onlineServiceFeeCents"
     FROM settlement_movements WHERE provider = $provider AND reference = $reference AND kind = 'payment'
     FOR UPDATE
   `, { bind: { provider, reference }, type: QueryTypes.SELECT, transaction });
@@ -144,10 +151,12 @@ export async function insertMovement(operatorId: string, movement: NewMovement, 
   await db.query(`
     INSERT INTO settlement_movements (
       business_id, booking_id, provider, reference, kind, original_movement_id, cash_receipt_id, occurred_at,
-      gross_cents, provider_fee_cents, provider_fee_bearer, platform_fee_cents, bank_net_cents, club_net_cents, created_by
+      gross_cents, provider_fee_cents, provider_fee_bearer, platform_fee_cents,
+      online_service_fee_cents, bank_net_cents, club_net_cents, created_by
     ) VALUES (
       $businessId, $bookingId, $provider, $reference, $kind, $originalMovementId, $cashReceiptId, $occurredAt,
-      $grossCents, $providerFeeCents, $providerFeeBearer, $platformFeeCents, $bankNetCents, $clubNetCents, $operatorId
+      $grossCents, $providerFeeCents, $providerFeeBearer, $platformFeeCents,
+      $onlineServiceFeeCents, $bankNetCents, $clubNetCents, $operatorId
     )
   `, { bind: { ...movement, operatorId }, transaction });
   return findMovement(movement.provider, movement.reference, transaction);
