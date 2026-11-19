@@ -4,7 +4,8 @@ export const settlementTimeZone = 'America/Argentina/Buenos_Aires';
 export type Frequency = 'daily' | 'weekly' | 'monthly';
 export type Period = { from: string; to: string };
 export type ClosingStatus = 'pending_transfer' | 'transferred' | 'balanced';
-export type Business = { id: string; name: string; slug: string; frequency: Frequency; visibleRateBps: number | null };
+export type ServiceFee = { mode: 'visible' | 'internal'; rateBps: number };
+export type Business = { id: string; name: string; slug: string; frequency: Frequency; serviceFee: ServiceFee };
 
 type LineText = {
   movementId: string;

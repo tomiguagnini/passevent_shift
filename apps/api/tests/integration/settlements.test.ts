@@ -39,7 +39,6 @@ const bookings = {
 const receiptReference = `transferencia-${suffix}`;
 let databaseReady = false;
 let firstClosingId: string;
-let previousInternalRate: number | undefined;
 
 function online(bookingCode: string, reference: string, grossCents: number, providerFeeCents: number, providerFeeBearer = 'club') {
   return {
@@ -64,11 +63,6 @@ function close(id: string, range: typeof period, previewToken: string, requestId
 beforeAll(async () => {
   await migrate();
   databaseReady = true;
-  const [pricing] = await db.query<{ rate: number }>('SELECT internal_rate_bps AS rate FROM online_service_settings', {
-    type: QueryTypes.SELECT,
-  });
-  previousInternalRate = pricing.rate;
-  await db.query('UPDATE online_service_settings SET internal_rate_bps = 0');
   const passwordHash = await hashPassword(password);
   await db.transaction(async (transaction) => {
     const [receptionAdmin] = await db.query<{ id: string }>(`
@@ -136,9 +130,6 @@ afterAll(async () => {
       await db.query('DELETE FROM administrators WHERE email = ANY($1::text[])', {
         bind: [[receptionEmail, operatorEmail]], transaction,
       });
-      if (previousInternalRate !== undefined) {
-        await db.query('UPDATE online_service_settings SET internal_rate_bps = $1', { bind: [previousInternalRate], transaction });
-      }
     });
   } finally {
     await db.close();
@@ -251,18 +242,17 @@ describe('liquidaciones por club', () => {
     expect(old.body.closing).toMatchObject({ netCents: 9_700_000, status: 'transferred', transferReference: receiptReference });
   });
 
-  it('cotiza el recargo visible y el cargo interno sin recalcular pagos ni alterar el precio en efectivo', async () => {
+  it('aplica una modalidad por club sin recalcular pagos ni alterar el precio en efectivo', async () => {
     const path = closingRoute(clubA.id);
-    const pricing = `${ops}/pricing`;
     const holdPath = `/api/public/businesses/club-${clubA.id}/holds`;
-    await reception.patch(path).send({ visibleRateBps: 500 }).expect(403);
-    await reception.patch(pricing).send({ internalRateBps: 500 }).expect(403);
-    await publicApi.get(pricing).expect(401);
-    await operator.patch(pricing).send({ internalRateBps: 10_001 }).expect(400);
-    await operator.patch(path).send({ visibleRateBps: 500.5 }).expect(400);
-    await operator.patch(pricing).send({ internalRateBps: 500 }).expect(200);
-    await operator.get(pricing).expect(200, { internalRateBps: 500 });
-    await operator.patch(path).send({ visibleRateBps: 500 }).expect(200);
+    const visible = { mode: 'visible', rateBps: 500 };
+    const internal = { mode: 'internal', rateBps: 500 };
+    const otherClub = { mode: 'internal', rateBps: 250 };
+    await reception.patch(path).send({ serviceFee: visible }).expect(403);
+    await operator.patch(path).send({ serviceFee: { ...visible, rateBps: 10_001 } }).expect(400);
+    await operator.patch(path).send({ serviceFee: { ...visible, mode: 'both' } }).expect(400);
+    await operator.patch(closingRoute(clubB.id)).send({ serviceFee: otherClub }).expect(200);
+    await operator.patch(path).send({ serviceFee: visible }).expect(200);
 
     const { body: visibleHold } = await publicApi.post(holdPath)
       .send({ resourceId: clubA.resourceId, startsAt: instant(1, 10) }).expect(201);
@@ -275,8 +265,13 @@ describe('liquidaciones por club', () => {
     expect((await operator.post(`${ops}/movements`).send(visiblePayment).expect(201)).body)
       .toMatchObject({ grossCents: 84_000, bankNetCents: 83_000, clubNetCents: 79_000 });
 
-    const cleared = await operator.patch(path).send({ visibleRateBps: 0 }).expect(200);
-    expect(cleared.body.visibleRateBps).toBeNull();
+    const changed = await operator.patch(path).send({ serviceFee: internal }).expect(200);
+    expect(changed.body.serviceFee).toEqual(internal);
+    const clubs = await operator.get(`${ops}/businesses`).expect(200);
+    expect(clubs.body.businesses).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: clubA.id, serviceFee: internal }),
+      expect.objectContaining({ id: clubB.id, serviceFee: otherClub }),
+    ]));
     const { body: internalHold } = await publicApi.post(holdPath)
       .send({ resourceId: clubA.resourceId, startsAt: instant(1, 11) }).expect(201);
     expect(internalHold.onlineQuote).toEqual({ totalCents: 10_000 });
@@ -302,8 +297,7 @@ describe('liquidaciones por club', () => {
     expect(report.body).toMatchObject({
       totals: { availableCents: 191_019, serviceFeeCents: 10_001, cashCollectedCents: 3_000_000 },
     });
-    await operator.patch(pricing).send({ internalRateBps: 900 }).expect(200);
-    await operator.patch(path).send({ visibleRateBps: 100 }).expect(200);
+    await operator.patch(path).send({ serviceFee: { mode: 'visible', rateBps: 100 } }).expect(200);
     await operator.post(`${ops}/movements`).send(visiblePayment).expect(200);
     const requestId = randomUUID();
     const closed = await close(clubA.id, period, calculated.previewToken, requestId).expect(201);

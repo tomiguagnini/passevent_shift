@@ -13,7 +13,7 @@ export const closingFields = `
 `;
 
 const businessFields = `id, name, slug, settlement_frequency AS frequency,
-  online_service_visible_rate_bps AS "visibleRateBps"`;
+  json_build_object('mode', online_service_mode, 'rateBps', online_service_rate_bps) AS "serviceFee"`;
 
 export function listBusinesses() {
   return db.query<Business>(`SELECT ${businessFields} FROM businesses ORDER BY name, id`, {
@@ -29,20 +29,20 @@ export async function getBusiness(businessId: string, transaction?: Transaction,
   return business;
 }
 
-export async function updateSettlementSettings(businessId: string, settings: Partial<Pick<Business, 'frequency' | 'visibleRateBps'>>) {
+export async function updateSettlementSettings(businessId: string, settings: Partial<Pick<Business, 'frequency' | 'serviceFee'>>) {
   const [business] = await db.query<Business>(`
     WITH updated AS (
       UPDATE businesses SET
         settlement_frequency = COALESCE($frequency, settlement_frequency),
-        online_service_visible_rate_bps = CASE WHEN $updateRate::boolean THEN $visibleRateBps::int
-          ELSE online_service_visible_rate_bps END
+        online_service_mode = COALESCE($serviceMode, online_service_mode),
+        online_service_rate_bps = COALESCE($serviceRate, online_service_rate_bps)
       WHERE id = $businessId
       RETURNING ${businessFields}
     )
     SELECT * FROM updated
   `, { type: QueryTypes.SELECT, bind: {
     businessId, frequency: settings.frequency ?? null,
-    updateRate: settings.visibleRateBps !== undefined, visibleRateBps: settings.visibleRateBps || null,
+    serviceMode: settings.serviceFee?.mode ?? null, serviceRate: settings.serviceFee?.rateBps ?? null,
   } });
   if (!business) throw new AppError(404, 'BUSINESS_NOT_FOUND', 'No encontramos el club.');
   return business;

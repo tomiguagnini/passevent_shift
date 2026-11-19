@@ -1,6 +1,7 @@
 import { isCalendarDate } from '../../shared/format'
 
 export type Frequency = 'daily' | 'weekly' | 'monthly'
+export type ServiceFee = { mode: 'visible' | 'internal'; rateBps: number }
 export const frequencies: Record<Frequency, string> = { daily: 'Diaria', weekly: 'Semanal', monthly: 'Mensual' }
 export interface SettlementPeriod {
   from: string
@@ -12,7 +13,7 @@ export interface SettlementBusiness {
   name: string
   slug: string
   frequency: Frequency
-  visibleRateBps: number | null
+  serviceFee: ServiceFee
 }
 
 export interface Closing extends SettlementPeriod {

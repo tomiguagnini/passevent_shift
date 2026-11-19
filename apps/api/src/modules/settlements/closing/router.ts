@@ -2,7 +2,6 @@ import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { requireAdmin, requireBusinessAccess, requirePlatformOperator } from '../../auth/access.js';
 import { validate } from '../../bookings/validation.js';
-import { readInternalServiceRate, updateInternalServiceRate } from '../online-pricing.js';
 import { sendSettlementCsv } from './export.js';
 import { settlementReport } from './report.js';
 import { closeSettlement, previewSettlement, recordTransfer, settlementDetail } from './service.js';
@@ -21,12 +20,13 @@ const transferSchema = z.strictObject({
   reference: z.string().trim().min(1, 'Ingresá la referencia bancaria.').max(160)
     .refine((value) => !/\p{Cc}/u.test(value), 'Ingresá una referencia sin caracteres de control.'),
 });
-const rateSchema = z.number().int().min(0).max(10_000);
-const pricingSchema = z.strictObject({ internalRateBps: rateSchema });
 const settingsSchema = z.strictObject({
   frequency: z.enum(['daily', 'weekly', 'monthly']).optional(),
-  visibleRateBps: rateSchema.nullable().optional(),
-}).refine(({ frequency, visibleRateBps }) => Boolean(frequency) || visibleRateBps !== undefined, 'Elegí un ajuste para guardar.');
+  serviceFee: z.strictObject({
+    mode: z.enum(['visible', 'internal']),
+    rateBps: z.number().int().min(0).max(10_000),
+  }).optional(),
+}).refine(({ frequency, serviceFee }) => Boolean(frequency || serviceFee), 'Elegí un ajuste para guardar.');
 const idSchema = z.uuid();
 const pageSchema = z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(z.number().int()).optional();
 
@@ -48,15 +48,6 @@ function closingId(value: unknown) {
 
 export const operatorSettlementRouter = Router();
 operatorSettlementRouter.use(requireAdmin, requirePlatformOperator);
-
-operatorSettlementRouter.get('/pricing', async (_request, response) => {
-  response.json(await readInternalServiceRate());
-});
-
-operatorSettlementRouter.patch('/pricing', async (request, response) => {
-  const { internalRateBps } = validate(pricingSchema, request.body, 'Revisá el porcentaje general.');
-  response.json(await updateInternalServiceRate(internalRateBps));
-});
 
 operatorSettlementRouter.get('/businesses', async (_request, response) => {
   response.json({ businesses: await listBusinesses() });
