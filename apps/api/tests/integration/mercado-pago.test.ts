@@ -159,7 +159,7 @@ function event(alias: string) {
 describe('reservas con Mercado Pago', () => {
   it('publica y confirma un club solo online con importe exacto y estado verificado', async () => {
     const directory = await publicClient.get('/api/public/businesses').expect(200);
-    expect(directory.body.businesses).toEqual(expect.arrayContaining([expect.objectContaining({ slug })]));
+    expect(directory.body.businesses).toContainEqual(expect.objectContaining({ slug, startingPriceCents: checkoutCents }));
     const held = await start(8);
     expect(held.paid.body).toMatchObject({ status: 'pending', checkoutUrl, provider: 'mercadopago' });
     expect(intents.at(-1)).toMatchObject({

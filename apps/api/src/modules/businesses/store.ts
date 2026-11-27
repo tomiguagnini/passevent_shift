@@ -1,6 +1,7 @@
 import { QueryTypes, type Transaction } from 'sequelize';
 import { db } from '../../db.js';
 import { mercadoPagoConfig } from '../mercadopago/client.js';
+import { priceOnlineBooking, type OnlineServicePolicy } from '../settlements/online-pricing.js';
 
 export type BusinessProfile = {
   name: string;
@@ -38,17 +39,29 @@ export const businessProfileColumns = `name, description, photo_version AS "phot
 export const businessColumns = `id, slug, ${businessProfileColumns}, time_zone AS "timeZone", cash_enabled AS "cashEnabled",
   mercadopago_enabled AS "mercadoPagoEnabled", hold_minutes AS "holdMinutes", whatsapp, customer_cancel_minutes AS "customerCancelMinutes"`;
 
-export function listPublicBusinesses(): Promise<Pick<Business, 'slug' | 'name'>[]> {
-  return db.query(
-    `SELECT b.slug, b.name FROM businesses b
-      WHERE EXISTS (
-        SELECT 1 FROM resources r JOIN weekly_rules w ON w.resource_id = r.id
-        WHERE r.business_id = b.id AND w.end_minute - w.start_minute >= r.duration_minutes
-          AND (b.cash_enabled OR (b.mercadopago_enabled AND $mercadoPagoConfigured AND r.price_cents > 0))
-      )
+type ClubListing = Pick<Business, 'slug' | 'name' | 'photoVersion' | 'photoUrl'>;
+type ClubListingRow = ClubListing & OnlineServicePolicy & { cashEnabled: boolean; minPriceCents: number };
+
+export async function listPublicBusinesses(): Promise<(ClubListing & { startingPriceCents: number })[]> {
+  const clubs = await db.query<ClubListingRow>(
+    `SELECT b.slug, b.name, b.photo_version AS "photoVersion", b.photo_cloudinary_url AS "photoUrl",
+        b.cash_enabled AS "cashEnabled", MIN(r.price_cents) AS "minPriceCents",
+        b.online_service_rate_bps AS "rateBps", b.online_service_mode = 'visible' AS visible
+      FROM businesses b
+      JOIN resources r ON r.business_id = b.id
+      WHERE (b.cash_enabled OR (b.mercadopago_enabled AND $mercadoPagoConfigured AND r.price_cents > 0))
+        AND EXISTS (
+          SELECT 1 FROM weekly_rules w
+          WHERE w.resource_id = r.id AND w.end_minute - w.start_minute >= r.duration_minutes
+        )
+      GROUP BY b.id
       ORDER BY lower(b.name), b.slug`,
     { type: QueryTypes.SELECT, bind: { mercadoPagoConfigured: Boolean(mercadoPagoConfig()) } },
   );
+  return clubs.map(({ cashEnabled, minPriceCents, rateBps, visible, ...club }) => ({
+    ...club,
+    startingPriceCents: cashEnabled ? minPriceCents : priceOnlineBooking(minPriceCents, { rateBps, visible }).checkout.totalCents,
+  }));
 }
 
 export async function findBusinessBySlug(slug: string): Promise<Business | undefined> {

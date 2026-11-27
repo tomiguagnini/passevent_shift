@@ -107,7 +107,8 @@ describe('reserva individual por club', () => {
     const path = '/api/public/businesses';
     const { body } = await player.get(path).expect(200);
     expect(body.businesses.filter((club: { slug: string }) => club.slug === business.slug))
-      .toEqual([{ slug: business.slug, name: 'Club principal' }]);
+      .toEqual([{ slug: business.slug, name: 'Club principal', photoVersion: null, photoUrl: null,
+        startingPriceCents: court.priceCents }]);
     expect(body.businesses).not.toContainEqual(expect.objectContaining({ slug: otherBusiness.slug }));
 
     try {

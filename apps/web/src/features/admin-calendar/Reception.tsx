@@ -81,7 +81,7 @@ export function Reception() {
 
   if (!session) {
     return (
-      <PageShell reception>
+      <PageShell>
         <main className="page narrow" id="contenido" tabIndex={-1}>
           {error ? (
             <>
@@ -120,7 +120,7 @@ export function Reception() {
   const clubPage = !operatorAccount && !operator && business
 
   return (
-    <ReceptionShell title={operatorAccount ? 'Operador' : 'Recepción'} home={operatorAccount ? operatorHome : `${receptionHome}${query}`}
+    <ReceptionShell title={operatorAccount ? 'Operador' : 'Recepción'}
       items={items} email={session.admin.email} signingOut={signingOut} onSignOut={() => void signOut()}>
       <main className="page admin-page" id="contenido" tabIndex={-1}>
         <div className="page-heading admin-heading">

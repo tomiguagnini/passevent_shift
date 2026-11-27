@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import type { ComponentPropsWithRef, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react'
+import type { ComponentPropsWithRef, InputHTMLAttributes, MouseEvent, ReactNode, SelectHTMLAttributes } from 'react'
 import { Link, NavLink } from 'react-router'
 import type { FieldErrors } from './api'
 import { revocationWhatsapp, supportInstagram, supportPhone, supportWhatsapp } from './support'
@@ -10,12 +10,29 @@ export function useTitle(title: string) {
   }, [title])
 }
 
-export function Wordmark({ to, onClick }: Pick<ComponentPropsWithRef<typeof Link>, 'to' | 'onClick'>) {
+function scrollToPageStart(event: MouseEvent<HTMLAnchorElement>) {
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+  const destination = event.currentTarget.pathname
+  requestAnimationFrame(() => {
+    if (window.location.pathname === destination) window.scrollTo(0, 0)
+  })
+}
+
+export function SiteHeader({ menu }: { menu?: ReactNode }) {
   return (
-    <Link to={to} onClick={onClick} className="wordmark" aria-label="Shift PassEvent">
-      <span>Shift</span>
-      <img src={`${import.meta.env.BASE_URL}passevent.svg`} alt="" width={1161} height={130} />
-    </Link>
+    <header className="site-header">
+      <div className="site-header-inner">
+        <Link to="/" onClick={scrollToPageStart} className="wordmark" aria-label="Shift PassEvent">
+          <span>Shift</span>
+          <img src={`${import.meta.env.BASE_URL}passevent.svg`} alt="" width={1161} height={130} />
+        </Link>
+        <nav className="site-navigation" aria-label="Navegación principal">
+          <NavLink className="header-link" to="/" end onClick={scrollToPageStart}>Inicio</NavLink>
+          <NavLink className="header-link" to="/clubes" onClick={scrollToPageStart}>Clubes</NavLink>
+          {menu}
+        </nav>
+      </div>
+    </header>
   )
 }
 
@@ -50,28 +67,11 @@ export function SiteFooter() {
   )
 }
 
-export function PageShell({ children, reception = false }: {
-  children: ReactNode
-  reception?: boolean
-}) {
+export function PageShell({ children }: { children: ReactNode }) {
   return (
     <>
       <SkipToContent />
-      <header className="site-header">
-        <div className="site-header-inner">
-          <Wordmark to={reception ? '/recepcion' : '/'} />
-          <nav className="site-navigation" aria-label="Navegación principal">
-            {reception ? (
-              <Link className="header-link" to="/clubes">Reservas</Link>
-            ) : (
-              <>
-                <NavLink className="header-link" to="/" end>Inicio</NavLink>
-                <NavLink className="header-link" to="/clubes">Clubes</NavLink>
-              </>
-            )}
-          </nav>
-        </div>
-      </header>
+      <SiteHeader />
       {children}
       <SiteFooter />
     </>

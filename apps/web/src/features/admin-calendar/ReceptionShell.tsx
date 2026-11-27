@@ -1,13 +1,12 @@
 import { useEffect, useState } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
 import { NavLink } from 'react-router'
-import { Button, Dialog, SiteFooter, SkipToContent, Wordmark } from '../../shared/ui'
+import { Button, Dialog, SiteFooter, SiteHeader, SkipToContent } from '../../shared/ui'
 
 type NavigationItem = { label: string; to: string }
 
 interface ReceptionShellProps {
   title: string
-  home: string
   items: NavigationItem[]
   email: string
   signingOut: boolean
@@ -15,7 +14,7 @@ interface ReceptionShellProps {
   children: ReactNode
 }
 
-export function ReceptionShell({ title, home, items, email, signingOut, onSignOut, children }: ReceptionShellProps) {
+export function ReceptionShell({ title, items, email, signingOut, onSignOut, children }: ReceptionShellProps) {
   const [menuOpen, setMenuOpen] = useState(false)
 
   useEffect(() => {
@@ -40,16 +39,13 @@ export function ReceptionShell({ title, home, items, email, signingOut, onSignOu
   return (
     <div className="workspace">
       <SkipToContent />
-      <header className="workspace-header">
-        <div className="workspace-header-inner">
-          <Wordmark to={home} onClick={navigateToSection} />
-          <Button variant="plain" className="workspace-menu" aria-haspopup="dialog" aria-expanded={menuOpen}
-            onClick={() => setMenuOpen(true)}>
-            <span className="workspace-menu-icon" aria-hidden="true" />
-            Menú
-          </Button>
-        </div>
-      </header>
+      <SiteHeader menu={
+        <Button variant="plain" className="workspace-menu" aria-label="Menú" title="Menú"
+          aria-haspopup="dialog" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}>
+          <span className="workspace-menu-icon" aria-hidden="true" />
+          <span className="workspace-menu-label">Menú</span>
+        </Button>
+      } />
       <aside className="workspace-sidebar" aria-label={title}>
         <p className="workspace-title">{title}</p>
         <WorkspaceNavigation title={title} items={items} onNavigate={navigateToSection} />

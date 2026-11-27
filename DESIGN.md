@@ -42,7 +42,7 @@ components:
 
 # PassEvent Shift
 
-La interfaz combina la tipografía condensada y los botones de esquinas cortas de la cartelera de un club con la paleta zinc y rosa de PassEvent. La marca muestra Shift seguido del logo original de PassEvent. La portada del inicio usa una foto de la cancha a todo el ancho con un degradado oscuro para mantener el contraste del texto. El directorio usa un fondo zinc oscuro. Las grillas operativas usan superficies claras, cabeceras negras y rosa para marcar la fecha elegida. Las horas tienen el mayor contraste dentro de la grilla.
+La interfaz combina la tipografía condensada y los botones de esquinas cortas de la cartelera de un club con la paleta zinc y rosa de PassEvent. La cabecera compartida muestra Shift seguido del logo original de PassEvent, que lleva al inicio, y conserva los enlaces Inicio y Clubes. La portada del inicio usa una foto de la cancha a todo el ancho con un degradado oscuro para mantener el contraste del texto. El directorio combina un degradado zinc y rosa oscuro con tarjetas que muestran la foto del club, su precio desde y el acceso a sus horarios. Cuando falta la foto, la tarjeta usa el isotipo de PassEvent. Las grillas operativas usan superficies claras, cabeceras negras y rosa para marcar la fecha elegida. Las horas tienen el mayor contraste dentro de la grilla.
 
 ## Uso y lenguaje
 

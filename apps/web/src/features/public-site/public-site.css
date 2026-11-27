@@ -126,6 +126,12 @@
   background: var(--shift-ink);
 }
 
+.club-directory-page {
+  background:
+    radial-gradient(ellipse at 88% 0%, color-mix(in srgb, var(--shift-primary-hover) 32%, var(--shift-header)), transparent 64%),
+    linear-gradient(155deg, var(--shift-ink), var(--shift-header) 70%);
+}
+
 .club-directory .page-heading { border-color: var(--shift-dark-line); }
 .club-directory .page-heading p { font-size: 1rem; }
 .directory-results { min-height: 6rem; }
@@ -143,21 +149,47 @@
   background: var(--shift-ink);
 }
 
-.club-list { display: grid; gap: 0.55rem; }
-.club-list li {
+.club-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+  gap: clamp(1rem, 2.2vw, 1.65rem);
+}
+
+.club-card {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.75rem 1.5rem;
-  min-height: 6rem;
-  padding: 0.9rem clamp(1rem, 2.5vw, 1.5rem);
+  flex-direction: column;
+  min-width: 0;
   border: 1px solid var(--shift-dark-line);
-  border-radius: var(--shift-sm);
+  border-radius: var(--shift-md);
   background: var(--shift-ink);
 }
 
-.club-list h2 { flex: 1 1 12rem; }
+.club-card-photo {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  background: var(--shift-header);
+  border-radius: calc(var(--shift-md) - 1px) calc(var(--shift-md) - 1px) 0 0;
+  border-bottom: 1px solid var(--shift-dark-line);
+}
+
+.club-card-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.7rem;
+  padding: 1rem clamp(1rem, 2.5vw, 1.35rem) 1.25rem;
+}
+
+.club-card h2 { font-size: clamp(1.85rem, 3vw, 2.25rem); }
+.club-card-price {
+  margin-block-end: 0.35rem;
+  color: var(--shift-line);
+  font-variant-numeric: tabular-nums;
+}
+.club-card-price strong { color: var(--shift-accent); font-size: 1.125rem; }
+.club-card .button { justify-content: space-between; margin-block-start: auto; }
 
 @media (max-width: 760px) {
   .home-hero {

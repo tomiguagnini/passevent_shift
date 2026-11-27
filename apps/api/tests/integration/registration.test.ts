@@ -71,7 +71,7 @@ it('publica un club nuevo y aplica el 15% inicial al pago online sin tocar la ca
   await secondOwner.get(`${adminPath}/settings`).expect(403);
   expect((await owner.get(`${adminPath}/settings`).expect(200)).body)
     .toMatchObject({ business: { cashEnabled: true }, resources: [] });
-  const publicListing = { slug: club.slug, name };
+  const publicListing = expect.objectContaining({ slug: club.slug });
   expect((await publicApi.get(directory).expect(200)).body.businesses).not.toContainEqual(publicListing);
 
   const tomorrow = DateTime.now().setZone('America/Argentina/Buenos_Aires').plus({ days: 1 }).startOf('day');
@@ -79,12 +79,17 @@ it('publica un club nuevo y aplica el 15% inicial al pago online sin tocar la ca
   const court = { name: 'Cancha de fútbol', durationMinutes: 60, priceCents: 100_005, rules: [] };
   const { body: resource } = await owner.post(`${adminPath}/resources`).send(court).expect(201);
   expect((await publicApi.get(directory).expect(200)).body.businesses).not.toContainEqual(publicListing);
-  await owner.put(`${adminPath}/resources/${resource.id}`).send({
-    ...court, rules: [{ weekday: tomorrow.weekday, startMinute: 1020, endMinute: 1200 }],
-  }).expect(204);
-  expect((await publicApi.get(directory).expect(200)).body.businesses).toContainEqual(publicListing);
+  const rules = [{ weekday: tomorrow.weekday, startMinute: 1020, endMinute: 1200 }];
+  await owner.put(`${adminPath}/resources/${resource.id}`).send({ ...court, rules }).expect(204);
+  await owner.post(`${adminPath}/resources`).send({ ...court, name: 'Cancha sin publicar', priceCents: 0 }).expect(201);
+  await owner.post(`${adminPath}/resources`).send({
+    ...court, name: 'Cancha techada', priceCents: court.priceCents + 10_000, rules,
+  }).expect(201);
+  expect((await publicApi.get(directory).expect(200)).body.businesses).toContainEqual({
+    slug: club.slug, name, photoVersion: null, photoUrl: null, startingPriceCents: court.priceCents,
+  });
   const availability = await publicApi.get(`${publicPath}/availability`).query({ date: tomorrow.toISODate() }).expect(200);
-  expect(availability.body.resources[0].slots[0].startsAt).toBe(startsAt);
+  expect(availability.body.resources.find((entry: { id: string }) => entry.id === resource.id).slots[0].startsAt).toBe(startsAt);
 
   const { body: held } = await publicApi.post(`${publicPath}/holds`).send({ resourceId: resource.id, startsAt }).expect(201);
   expect(held.onlineQuote).toEqual({ priceCents: court.priceCents, serviceFeeCents: 15_001, totalCents: 115_006 });
@@ -132,7 +137,10 @@ it('publica un club nuevo y aplica el 15% inicial al pago online sin tocar la ca
   expect(savedPhoto.body).toEqual(Buffer.from(photo, 'base64'));
   const publicProfile = await publicApi.get(`${publicPath}/availability`).expect(200);
   expect(publicProfile.body.business).toMatchObject({ ...profile, slug: club.slug });
-  expect((await publicApi.get(directory).expect(200)).body.businesses).toContainEqual({ slug: club.slug, name: profileData.name });
+  expect((await publicApi.get(directory).expect(200)).body.businesses).toContainEqual({
+    slug: club.slug, name: profileData.name, startingPriceCents: court.priceCents,
+    photoVersion: profile.photoVersion, photoUrl: null,
+  });
   expect((await owner.get('/api/auth/session').expect(200)).body.businesses[0].name).toBe(profileData.name);
 
   const { body: withoutDescription } = await owner.patch(profilePath).send({ ...profileData, description: null }).expect(200);
@@ -150,6 +158,10 @@ it('migra una foto al reemplazarla y sirve la versión vigente de Cloudinary', a
   const adminPath = `/api/admin/businesses/${club.id}`;
   const publicPath = `${directory}/${club.slug}`;
   const profileData = { name, description: null };
+  await account.post(`${adminPath}/resources`).send({
+    name: 'Cancha central', priceCents: 25_000, durationMinutes: 60,
+    rules: [{ weekday: 1, startMinute: 1020, endMinute: 1140 }],
+  }).expect(201);
   const update = (changes: Record<string, string | null>) => account.patch(`${adminPath}/profile`).send({ ...profileData, ...changes });
   const { body: legacy } = await update({ photo }).expect(200);
   expect(legacy.photoUrl).toBeNull();
@@ -189,6 +201,9 @@ it('migra una foto al reemplazarla y sirve la versión vigente de Cloudinary', a
   const { body: hosted } = await update({ photo }).expect(200);
   const publicId = (version: string) => `passevent-shift/clubs/${version}`;
   expect(hosted.photoUrl).toBe(`https://res.cloudinary.com/shift-test/image/upload/v1720000000/${publicId(hosted.photoVersion)}.jpg`);
+  expect((await publicApi.get(directory).expect(200)).body.businesses).toContainEqual({
+    slug: club.slug, name, startingPriceCents: 25_000, photoVersion: hosted.photoVersion, photoUrl: hosted.photoUrl,
+  });
   expect((await publicApi.get(`${publicPath}/availability`).expect(200)).body.business).toMatchObject(hosted);
   expect((await account.get(`${adminPath}/settings`).expect(200)).body.business).toMatchObject(hosted);
   await publicApi.get(`${publicPath}/photo/${hosted.photoVersion}`).expect(302).expect('Location', hosted.photoUrl);
