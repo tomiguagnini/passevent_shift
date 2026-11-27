@@ -15,15 +15,20 @@ function railwayOrigin() {
   return url.origin
 }
 
+function buildRewrites() {
+  return [
+    { source: '/api/:path*', destination: `${railwayOrigin()}/api/:path*` },
+    { source: '/(.*)', destination: '/index.html' },
+  ]
+}
+
 export const config = {
   framework: 'vite',
   installCommand: 'npm ci --include=dev',
   buildCommand: 'npm run build --workspace @passevent/web',
   outputDirectory: 'apps/web/dist',
-  rewrites: [
-    { source: '/api/:path*', destination: `${railwayOrigin()}/api/:path*` },
-    { source: '/(.*)', destination: '/index.html' },
-  ],
+  // The API destination is only available when Vercel evaluates this config at build time.
+  rewrites: buildRewrites(),
   headers: [{
     source: '/(.*)',
     headers: [
