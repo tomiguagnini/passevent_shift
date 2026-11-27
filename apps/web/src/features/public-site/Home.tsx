@@ -21,9 +21,9 @@ export function Home() {
               <Link className="button button-primary public-cta" to="/clubes">
                 Ver clubes <span aria-hidden="true">→</span>
               </Link>
-              <Link className="button public-outline" to="/recepcion">Ir a recepción</Link>
+              <Link className="button public-outline" to="/registrar-club">Registrar club</Link>
             </div>
-            <Link className="home-registration-link" to="/registrar-club">Registrá tu club para ofrecer turnos</Link>
+            <Link className="home-sign-in" to="/recepcion">¿Ya tenés cuenta? <span>Ingresá a tu club</span></Link>
           </div>
         </section>
 

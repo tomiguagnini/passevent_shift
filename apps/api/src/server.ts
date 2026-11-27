@@ -6,6 +6,7 @@ import { db } from './db.js';
 import { assertMigrated } from './migrate.js';
 import { provisionOperatorFromEnvironment } from './modules/auth/bootstrap-operator.js';
 import { expireHolds } from './modules/bookings/index.js';
+import { cloudinaryConfig } from './modules/businesses/cloudinary.js';
 import { validateMercadoPagoEnvironment } from './modules/mercadopago/client.js';
 import { validateNaveEnvironment } from './modules/nave/client.js';
 import { reconcileOnlineRefunds } from './modules/online-payments/service.js';
@@ -13,6 +14,7 @@ import { validateMailEnvironment } from './modules/notifications/mail.js';
 import { deliverPendingNotices, notificationDeliveryChannel } from './modules/notifications/worker.js';
 
 let webRoot: string | undefined;
+cloudinaryConfig();
 if (config.production) {
   validateNaveEnvironment();
   validateMercadoPagoEnvironment();

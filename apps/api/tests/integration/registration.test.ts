@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { DateTime } from 'luxon';
 import { QueryTypes } from 'sequelize';
 import request from 'supertest';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { createApp } from '../../src/app.js';
 import { db } from '../../src/db.js';
 import { migrate } from '../../src/migrate.js';
@@ -15,12 +15,18 @@ const name = `Club Atlético ${randomUUID().slice(0, 12)}`;
 const suffix = randomUUID();
 const email = `club-${suffix}@example.test`;
 const otherEmail = `otro-club-${suffix}@example.test`;
+const cloudinaryEmail = `cloudinary-${suffix}@example.test`;
 const registration = { clubName: name, email: email.toUpperCase(), password: 'Clave de prueba para el club' };
 const directory = '/api/public/businesses';
 const clubIds: string[] = [];
 const photo = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAAP/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AP//Z';
 
 beforeAll(async () => { await migrate(); });
+beforeEach(() => { vi.stubEnv('CLOUDINARY_URL', ''); });
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
 
 afterAll(async () => {
   try {
@@ -36,7 +42,7 @@ afterAll(async () => {
       await db.query('DELETE FROM resources WHERE business_id = ANY($1::uuid[])', options);
       await db.query('DELETE FROM businesses WHERE id = ANY($1::uuid[])', options);
       await db.query('DELETE FROM administrators WHERE email = ANY($1::text[])', {
-        transaction, bind: [[email, otherEmail]],
+        transaction, bind: [[email, otherEmail, cloudinaryEmail]],
       });
     });
   } finally {
@@ -134,4 +140,72 @@ it('publica un club nuevo y aplica el 15% inicial al pago online sin tocar la ca
   const { body: withoutPhoto } = await owner.patch(profilePath).send({ ...profileData, description: null, photo: null }).expect(200);
   expect(withoutPhoto.photoVersion).toBeNull();
   await publicApi.get(photoPath).expect(404);
+});
+
+it('migra una foto al reemplazarla y sirve la versión vigente de Cloudinary', async () => {
+  const account = request.agent(app);
+  const { body: session } = await account.post('/api/auth/register').send({ ...registration, email: cloudinaryEmail }).expect(201);
+  const [club] = session.businesses;
+  clubIds.push(club.id);
+  const adminPath = `/api/admin/businesses/${club.id}`;
+  const publicPath = `${directory}/${club.slug}`;
+  const profileData = { name, description: null };
+  const update = (changes: Record<string, string | null>) => account.patch(`${adminPath}/profile`).send({ ...profileData, ...changes });
+  const { body: legacy } = await update({ photo }).expect(200);
+  expect(legacy.photoUrl).toBeNull();
+  const legacyPath = `${publicPath}/photo/${legacy.photoVersion}`;
+
+  vi.stubEnv('CLOUDINARY_URL', 'cloudinary://12345:secret-test@shift-test');
+  const assets = new Set<string>();
+  let uploadAvailable = false;
+  const provider = vi.fn(async (url: string, options: RequestInit) => {
+    expect(options).toMatchObject({
+      method: 'POST', redirect: 'error',
+      headers: { Authorization: `Basic ${Buffer.from('12345:secret-test').toString('base64')}` },
+    });
+    const form = options.body as FormData;
+    const publicId = String(form.get('public_id'));
+    expect(publicId).toMatch(/^passevent-shift\/clubs\/[0-9a-f-]{36}$/);
+    if (url === 'https://api.cloudinary.com/v1_1/shift-test/image/upload') {
+      expect(form.get('file')).toBe(`data:image/jpeg;base64,${photo}`);
+      expect(form.get('overwrite')).toBe('false');
+      if (!uploadAvailable) return Response.json({ error: { message: 'provider details' } }, { status: 503 });
+      assets.add(publicId);
+      return Response.json({ public_id: publicId, version: 1720000000, format: 'jpg', extra: true });
+    }
+    expect(url).toBe('https://api.cloudinary.com/v1_1/shift-test/image/destroy');
+    expect(form.get('invalidate')).toBe('true');
+    return Response.json({ result: assets.delete(publicId) ? 'ok' : 'not found' });
+  });
+  vi.stubGlobal('fetch', provider);
+
+  const { body: failure } = await update({ photo, name: 'No debe guardarse' }).expect(502);
+  expect(failure.error).toMatchObject({ code: 'CLUB_PHOTO_UPLOAD_FAILED' });
+  expect(JSON.stringify(failure)).not.toContain('provider details');
+  await publicApi.get(legacyPath).expect(200).expect('Content-Type', 'image/jpeg');
+  expect((await account.get(`${adminPath}/settings`).expect(200)).body.business).toMatchObject(legacy);
+
+  uploadAvailable = true;
+  const { body: hosted } = await update({ photo }).expect(200);
+  const publicId = (version: string) => `passevent-shift/clubs/${version}`;
+  expect(hosted.photoUrl).toBe(`https://res.cloudinary.com/shift-test/image/upload/v1720000000/${publicId(hosted.photoVersion)}.jpg`);
+  expect((await publicApi.get(`${publicPath}/availability`).expect(200)).body.business).toMatchObject(hosted);
+  expect((await account.get(`${adminPath}/settings`).expect(200)).body.business).toMatchObject(hosted);
+  await publicApi.get(`${publicPath}/photo/${hosted.photoVersion}`).expect(302).expect('Location', hosted.photoUrl);
+  await publicApi.get(legacyPath).expect(404);
+  const [stored] = await db.query('SELECT photo_jpeg, photo_cloudinary_url FROM businesses WHERE id = $id', {
+    bind: { id: club.id }, type: QueryTypes.SELECT,
+  });
+  expect(stored).toEqual({ photo_jpeg: null, photo_cloudinary_url: hosted.photoUrl });
+
+  const [first, second] = await Promise.all([update({ photo }).expect(200), update({ photo }).expect(200)]);
+  expect(first.body.photoVersion).not.toBe(second.body.photoVersion);
+  const { body: active } = await update({ description: 'Canchas cubiertas' }).expect(200);
+  expect([first.body.photoVersion, second.body.photoVersion]).toContain(active.photoVersion);
+  expect(assets).toEqual(new Set([publicId(active.photoVersion)]));
+
+  const { body: removed } = await update({ photo: null }).expect(200);
+  expect(removed).toMatchObject({ photoUrl: null, photoVersion: null });
+  expect(assets.size).toBe(0);
+  await publicApi.get(`${publicPath}/photo/${active.photoVersion}`).expect(404);
 });

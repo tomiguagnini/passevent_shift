@@ -2,6 +2,7 @@ export interface BusinessProfile {
   name: string
   description: string | null
   photoVersion: string | null
+  photoUrl: string | null
 }
 
 export interface Business extends BusinessProfile {
@@ -239,7 +240,8 @@ export function publicPath(slug: string) {
   return `${publicBusinessesPath}/${encodeURIComponent(slug)}`
 }
 
-export function clubPhotoUrl({ slug, photoVersion }: Pick<Business, 'slug' | 'photoVersion'>) {
+export function clubPhotoUrl({ slug, photoVersion, photoUrl }: Pick<Business, 'slug' | 'photoVersion' | 'photoUrl'>) {
+  if (photoUrl) return photoUrl
   return photoVersion ? `/api${publicPath(slug)}/photo/${encodeURIComponent(photoVersion)}` : undefined
 }
 

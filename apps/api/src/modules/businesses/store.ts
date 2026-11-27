@@ -6,6 +6,7 @@ export type BusinessProfile = {
   name: string;
   description: string | null;
   photoVersion: string | null;
+  photoUrl: string | null;
 };
 
 export type Business = BusinessProfile & {
@@ -33,7 +34,7 @@ export type ResourceSettings = {
   rules: WeeklyRule[];
 };
 
-export const businessProfileColumns = `name, description, photo_version AS "photoVersion"`;
+export const businessProfileColumns = `name, description, photo_version AS "photoVersion", photo_cloudinary_url AS "photoUrl"`;
 export const businessColumns = `id, slug, ${businessProfileColumns}, time_zone AS "timeZone", cash_enabled AS "cashEnabled",
   mercadopago_enabled AS "mercadoPagoEnabled", hold_minutes AS "holdMinutes", whatsapp, customer_cancel_minutes AS "customerCancelMinutes"`;
 

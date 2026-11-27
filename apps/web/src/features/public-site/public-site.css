@@ -8,11 +8,14 @@
 .public-site :focus-visible { outline-color: var(--shift-accent); }
 
 .home-hero {
+  --hero-shade: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--shift-header) 94%, transparent),
+    color-mix(in srgb, var(--shift-header) 76%, transparent) 42%,
+    color-mix(in srgb, var(--shift-header) 18%, transparent)
+  );
   border-bottom: 1px solid var(--shift-dark-line);
-  background:
-    radial-gradient(ellipse at 84% 25%, color-mix(in srgb, var(--shift-primary) 28%, transparent), transparent 63%),
-    radial-gradient(ellipse at 63% 100%, color-mix(in srgb, var(--shift-primary-hover) 16%, transparent), transparent 62%),
-    var(--shift-header);
+  background: var(--hero-shade), url("./home-court.webp") center / cover no-repeat var(--shift-header);
 }
 
 .home-hero-content {
@@ -48,17 +51,20 @@
 }
 
 .home-actions .button { min-height: 48px; padding-inline: 1.1rem; }
-.home-registration-link {
-  display: inline-flex;
-  align-items: center;
+.home-sign-in {
+  display: block;
   min-height: 44px;
   margin-block-start: 0.55rem;
+  padding-block: 0.7rem;
+  color: var(--shift-line);
+}
+.home-sign-in span {
   color: var(--shift-surface);
   font-weight: 600;
   text-decoration: underline;
   text-underline-offset: 0.22em;
 }
-.home-registration-link:hover { color: var(--shift-accent); }
+.home-sign-in:is(:hover, :active) span { color: var(--shift-accent); }
 .public-cta { gap: 0.8rem; }
 .public-cta span { font-size: 1.18rem; line-height: 1; }
 
@@ -154,6 +160,14 @@
 .club-list h2 { flex: 1 1 12rem; }
 
 @media (max-width: 760px) {
+  .home-hero {
+    --hero-shade: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--shift-header) 92%, transparent),
+      color-mix(in srgb, var(--shift-header) 66%, transparent)
+    );
+    background-position: center, 58% center;
+  }
   .home-hero-content { min-height: 25rem; }
   .home-guide { padding-block: 1.9rem 2.35rem; }
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { MouseEvent, ReactNode } from 'react'
 import { NavLink } from 'react-router'
 import { Button, Dialog, SiteFooter, SkipToContent, Wordmark } from '../../shared/ui'
 
@@ -28,7 +28,8 @@ export function ReceptionShell({ title, home, items, email, signingOut, onSignOu
     return () => desktop.removeEventListener('change', closeOnDesktop)
   }, [menuOpen])
 
-  function navigateToSection() {
+  function navigateToSection(event: MouseEvent<HTMLAnchorElement>) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
     setMenuOpen(false)
     requestAnimationFrame(() => {
       window.scrollTo(0, 0)
@@ -39,23 +40,22 @@ export function ReceptionShell({ title, home, items, email, signingOut, onSignOu
   return (
     <div className="workspace">
       <SkipToContent />
+      <header className="workspace-header">
+        <div className="workspace-header-inner">
+          <Wordmark to={home} onClick={navigateToSection} />
+          <Button variant="plain" className="workspace-menu" aria-haspopup="dialog" aria-expanded={menuOpen}
+            onClick={() => setMenuOpen(true)}>
+            <span className="workspace-menu-icon" aria-hidden="true" />
+            Menú
+          </Button>
+        </div>
+      </header>
       <aside className="workspace-sidebar" aria-label={title}>
-        <Wordmark to={home} />
         <p className="workspace-title">{title}</p>
         <WorkspaceNavigation title={title} items={items} onNavigate={navigateToSection} />
         <WorkspaceAccount email={email} busy={signingOut} onSignOut={onSignOut} />
       </aside>
       <div className="workspace-content">
-        <header className="workspace-mobile-header">
-          <div className="workspace-mobile-inner">
-            <Wordmark to={home} />
-            <Button variant="plain" className="workspace-menu" aria-haspopup="dialog" aria-expanded={menuOpen}
-              onClick={() => setMenuOpen(true)}>
-              <span className="workspace-menu-icon" aria-hidden="true" />
-              Menú
-            </Button>
-          </div>
-        </header>
         {children}
         <SiteFooter />
       </div>
@@ -78,7 +78,7 @@ export function ReceptionShell({ title, home, items, email, signingOut, onSignOu
 function WorkspaceNavigation({ title, items, onNavigate }: {
   title: string
   items: NavigationItem[]
-  onNavigate: () => void
+  onNavigate: (event: MouseEvent<HTMLAnchorElement>) => void
 }) {
   if (!items.length) return null
 
@@ -86,9 +86,7 @@ function WorkspaceNavigation({ title, items, onNavigate }: {
     <nav className="workspace-navigation" aria-label={title}>
       <ul>{items.map(({ label, to }) => (
         <li key={label}>
-          <NavLink className="workspace-nav-link" to={to} end onClick={(event) => {
-            if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) onNavigate()
-          }}>{label}</NavLink>
+          <NavLink className="workspace-nav-link" to={to} end onClick={onNavigate}>{label}</NavLink>
         </li>
       ))}</ul>
     </nav>

@@ -2,7 +2,7 @@ import { clubPhotoUrl } from '../../shared/api'
 import type { Business } from '../../shared/api'
 
 export function ClubPublicIntro({ business, heading: Heading = 'h1' }: {
-  business?: Pick<Business, 'slug' | 'name' | 'description' | 'photoVersion'>
+  business?: Pick<Business, 'slug' | 'name' | 'description' | 'photoVersion' | 'photoUrl'>
   heading?: 'h1' | 'h3'
 }) {
   const photo = business && clubPhotoUrl(business)

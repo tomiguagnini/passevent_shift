@@ -9,6 +9,7 @@ import { bookingAccessRouter } from './modules/booking-access/router.js';
 import { adminBookingsRouter, publicBookingsRouter } from './modules/bookings/index.js';
 import { receptionOperationsRouter } from './modules/bookings/operations.js';
 import { bookingSearchRouter } from './modules/bookings/search.js';
+import { cloudinaryDeliveryOrigin } from './modules/businesses/cloudinary.js';
 import { businessesRouter, publicBusinessesRouter } from './modules/businesses/router.js';
 import { businessProfileRouter, publicBusinessPhotoRouter } from './modules/businesses/profile.js';
 import { fixedRouter } from './modules/fixed/router.js';
@@ -27,7 +28,7 @@ export function createApp(webRoot?: string) {
   if (config.production) {
     app.use((_req, res, next) => {
       res.set({
-        'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+        'Content-Security-Policy': `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: ${cloudinaryDeliveryOrigin}; object-src 'none'; base-uri 'self'; frame-ancestors 'none'`,
         'Referrer-Policy': 'no-referrer',
         'X-Content-Type-Options': 'nosniff',
       });

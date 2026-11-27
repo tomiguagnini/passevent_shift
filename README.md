@@ -112,6 +112,12 @@ Para asignar el rol a una cuenta que ya existía, comprobá primero quién contr
 
 Completá `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` y `MAIL_FROM` en Railway. Usá el endpoint y las credenciales SMTP de la misma región. Con `587`, Shift exige STARTTLS. Con `465`, usa TLS directo. `MAIL_FROM` debe pertenecer a una identidad verificada de SES. Si SES está en sandbox, solicitá acceso de producción para enviar a destinatarios sin verificar. [Credenciales SMTP](https://docs.aws.amazon.com/ses/latest/dg/smtp-credentials.html) y [salir del sandbox de SES](https://docs.aws.amazon.com/ses/latest/dg/request-production-access.html).
 
+### Fotos de los clubes con Cloudinary
+
+En Cloudinary, abrí **Settings → API Keys** y completá `CLOUDINARY_URL=cloudinary://API_KEY:API_SECRET@CLOUD_NAME` en `apps/api/.env` para desarrollo o en las variables de la API en producción. Reiniciá la API después de cambiar la variable. [Credenciales de Cloudinary](https://cloudinary.com/documentation/developer_onboarding_faq_find_credentials).
+
+Las nuevas fotos que se guarden con esa configuración se entregan desde Cloudinary. PostgreSQL conserva la referencia y la versión de la foto. Las fotos anteriores siguen disponibles y pasan a Cloudinary cuando se reemplazan. Con la variable vacía, las nuevas fotos se guardan en PostgreSQL.
+
 ## Recorrido de prueba
 
 1. Abrí la reserva pública y elegí mañana. Las dos canchas ofrecen 17:00, 18:30, 20:00 y 21:30.
@@ -121,7 +127,7 @@ Completá `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` y `MAIL_FROM` en Ra
 
 ### Registrar y publicar un club
 
-1. Desde **Inicio**, elegí **Registrá tu club para ofrecer turnos** y creá la cuenta con el nombre del club, tu email y una contraseña.
+1. Desde **Inicio**, elegí **Registrar club** y creá la cuenta con el nombre del club, tu email y una contraseña.
 2. En **Canchas y horarios**, elegí **Cargar primera cancha**. Indicá el nombre, el precio, la duración y al menos un horario semanal. El fin se calcula con la duración y cada horario nuevo toma el fin del último de ese día como inicio.
 3. Guardá la cancha. El club aparece automáticamente en **Clubes** si tiene un horario reservable y un método de pago habilitado.
 

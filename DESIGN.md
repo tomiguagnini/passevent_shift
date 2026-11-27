@@ -42,13 +42,13 @@ components:
 
 # PassEvent Shift
 
-La interfaz combina la tipografía condensada y los botones de esquinas cortas de la cartelera de un club con el logo original y la paleta zinc y rosa de PassEvent. El inicio usa un degradado difuminado en negro y rosa oscuro. El directorio usa un fondo zinc oscuro. Las grillas operativas usan superficies claras, cabeceras negras y rosa para marcar la fecha elegida. Las horas tienen el mayor contraste dentro de la grilla.
+La interfaz combina la tipografía condensada y los botones de esquinas cortas de la cartelera de un club con la paleta zinc y rosa de PassEvent. La marca muestra Shift seguido del logo original de PassEvent. La portada del inicio usa una foto de la cancha a todo el ancho con un degradado oscuro para mantener el contraste del texto. El directorio usa un fondo zinc oscuro. Las grillas operativas usan superficies claras, cabeceras negras y rosa para marcar la fecha elegida. Las horas tienen el mayor contraste dentro de la grilla.
 
 ## Uso y lenguaje
 
 El jugador elige una cancha desde el celular. Recepción lee la agenda y cambia horarios desde una pantalla de trabajo. La interfaz usa español rioplatense, pesos argentinos y la fecha y hora del club. El alcance y el mercado provienen del plan de desarrollo de PassEvent Shift.
 
-El inicio ofrece acceso a Clubes y Recepción y enlaza al registro para quien quiere ofrecer turnos. Tras el registro, Canchas y horarios indica el paso pendiente para publicar el club y ofrece su enlace público al guardar los primeros horarios. Configuración reúne el perfil público y los ajustes de cobro, contacto y cancelación.
+El inicio presenta Ver clubes y Registrar club como acciones principales. Debajo, Ingresá a tu club abre Recepción. Tras el registro, Canchas y horarios indica el paso pendiente para publicar el club y ofrece su enlace público al guardar los primeros horarios. Configuración reúne el perfil público y los ajustes de cobro, contacto y cancelación.
 
 ## Tipografía y composición
 
@@ -72,7 +72,7 @@ El turno del jugador conserva el código destacado de la confirmación y agrupa 
 
 Liquidaciones destaca el saldo actual en una tarjeta rosa suave encima del filtro por período. La recaudación online y los giros usan cifras tabulares. El efectivo se indica aparte en la vista del club. La cuenta de operador tiene el detalle de comisión y el control para registrar giros.
 
-Los paneles autenticados usan un lateral zinc con la cuenta y las secciones que le corresponden. La sección activa lleva una marca rosa y un fondo visible. En pantallas estrechas, un botón en la cabecera abre el menú lateral y deja todo el ancho libre para el contenido.
+Los paneles autenticados mantienen visible la cabecera de marca al desplazar la página. En escritorio, el lateral zinc con la cuenta y sus secciones queda debajo de la cabecera. La sección activa lleva una marca rosa y un fondo visible. En pantallas estrechas, un botón en la cabecera abre el menú lateral y deja todo el ancho libre para el contenido.
 
 ## Tokens
 

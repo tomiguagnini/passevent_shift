@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { db } from '../../db.js';
 import { AppError } from '../../errors.js';
 import { requireAdmin, requireBusinessAccess } from '../auth/access.js';
+import { cloudinaryConfig, discardClubPhoto, uploadClubPhoto } from './cloudinary.js';
 import { businessProfileColumns, type BusinessProfile } from './store.js';
 
 const photoLimit = 2 * 1024 * 1024;
@@ -52,6 +53,40 @@ function decodePhoto(encoded: string) {
 
 export const businessProfileRouter = Router();
 
+type UpdatedProfile = BusinessProfile & { previousPhotoUrl: string | null; previousPhotoVersion: string | null };
+
+async function updateProfile(bind: {
+  businessId: string; name: string; description: string | null; changePhoto: boolean;
+  photoJpeg: Buffer | null; photoUrl: string | null; photoVersion: string | null;
+}) {
+  const [updated] = await db.query<UpdatedProfile>(`
+    WITH previous AS (
+      SELECT id, photo_cloudinary_url AS old_url, photo_version AS old_version
+      FROM businesses WHERE id = $businessId FOR UPDATE
+    )
+    UPDATE businesses AS b SET name = $name, description = $description,
+      photo_jpeg = CASE WHEN $changePhoto THEN $photoJpeg::bytea ELSE b.photo_jpeg END,
+      photo_cloudinary_url = CASE WHEN $changePhoto THEN $photoUrl ELSE b.photo_cloudinary_url END,
+      photo_version = CASE WHEN $changePhoto THEN $photoVersion::uuid ELSE b.photo_version END
+    FROM previous WHERE b.id = previous.id
+    RETURNING ${businessProfileColumns}, old_url AS "previousPhotoUrl", old_version AS "previousPhotoVersion"
+  `, { type: QueryTypes.SELECT, bind });
+  if (!updated) throw new AppError(404, 'BUSINESS_NOT_FOUND', 'No encontramos el club.');
+  return updated;
+}
+
+async function discardUnattachedPhoto(settings: ReturnType<typeof cloudinaryConfig>, businessId: string, version: string) {
+  try {
+    // A connection can fail after PostgreSQL has committed the reference.
+    const [attached] = await db.query('SELECT 1 FROM businesses WHERE id = $businessId AND photo_version = $version', {
+      bind: { businessId, version }, type: QueryTypes.SELECT,
+    });
+    if (!attached) await discardClubPhoto(settings, version);
+  } catch {
+    console.warn('No se pudo comprobar si una foto de Cloudinary quedó asociada.', version);
+  }
+}
+
 businessProfileRouter.patch('/:businessId/profile', requireAdmin, async (request, response, next) => {
   response.locals.businessId = await requireBusinessAccess(response.locals.adminId, request.params.businessId);
   next();
@@ -65,23 +100,27 @@ businessProfileRouter.patch('/:businessId/profile', requireAdmin, async (request
   }
 
   const { name, description, photo } = parsed.data;
+  const businessId: string = response.locals.businessId;
+  const changePhoto = photo !== undefined;
   const photoJpeg = photo ? decodePhoto(photo) : null;
-  const [profile] = await db.query<BusinessProfile>(`
-    WITH updated AS (
-      UPDATE businesses SET name = $name, description = $description,
-        photo_jpeg = CASE WHEN $changePhoto THEN $photoJpeg::bytea ELSE photo_jpeg END,
-        photo_version = CASE WHEN $changePhoto THEN $photoVersion::uuid ELSE photo_version END
-      WHERE id = $businessId RETURNING ${businessProfileColumns}
-    )
-    SELECT * FROM updated
-  `, {
-    type: QueryTypes.SELECT,
-    bind: {
-      businessId: response.locals.businessId, name, description: description || null,
-      changePhoto: photo !== undefined, photoJpeg, photoVersion: photoJpeg ? randomUUID() : null,
-    },
-  });
-  if (!profile) throw new AppError(404, 'BUSINESS_NOT_FOUND', 'No encontramos el club.');
+  const photoVersion = photoJpeg ? randomUUID() : null;
+  const settings = changePhoto ? cloudinaryConfig() : undefined;
+  const photoUrl = settings && photoVersion && photo ? await uploadClubPhoto(settings, photoVersion, photo) : null;
+
+  let updated: UpdatedProfile;
+  try {
+    updated = await updateProfile({
+      businessId, name, description: description || null, changePhoto,
+      photoJpeg: photoUrl ? null : photoJpeg, photoUrl, photoVersion,
+    });
+  } catch (error) {
+    if (photoUrl && photoVersion) void discardUnattachedPhoto(settings, businessId, photoVersion);
+    throw error;
+  }
+  const { previousPhotoUrl, previousPhotoVersion, ...profile } = updated;
+  if (changePhoto && previousPhotoUrl && previousPhotoVersion) {
+    void discardClubPhoto(settings, previousPhotoVersion, previousPhotoUrl);
+  }
   response.json(profile);
 });
 
@@ -90,10 +129,11 @@ export const publicBusinessPhotoRouter = Router();
 publicBusinessPhotoRouter.get('/:slug/photo/:version', async (request, response) => {
   const version = z.uuid().safeParse(request.params.version);
   if (!version.success) throw new AppError(404, 'PHOTO_NOT_FOUND', 'No encontramos la foto del club.');
-  const [result] = await db.query<{ photo: Buffer }>(
-    'SELECT photo_jpeg AS photo FROM businesses WHERE slug = $slug AND photo_version = $version',
+  const [result] = await db.query<{ photo: Buffer; url: null } | { photo: null; url: string }>(
+    'SELECT photo_jpeg AS photo, photo_cloudinary_url AS url FROM businesses WHERE slug = $slug AND photo_version = $version',
     { type: QueryTypes.SELECT, bind: { slug: request.params.slug, version: version.data } },
   );
   if (!result) throw new AppError(404, 'PHOTO_NOT_FOUND', 'No encontramos la foto del club.');
-  response.type('image/jpeg').send(result.photo);
+  if (result.url) response.redirect(result.url);
+  else response.type('image/jpeg').send(result.photo);
 });

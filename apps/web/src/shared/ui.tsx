@@ -10,11 +10,11 @@ export function useTitle(title: string) {
   }, [title])
 }
 
-export function Wordmark({ to }: { to: string }) {
+export function Wordmark({ to, onClick }: Pick<ComponentPropsWithRef<typeof Link>, 'to' | 'onClick'>) {
   return (
-    <Link to={to} className="wordmark" aria-label="PassEvent Shift">
-      <img src={`${import.meta.env.BASE_URL}passevent.svg`} alt="" width={1161} height={130} />
+    <Link to={to} onClick={onClick} className="wordmark" aria-label="Shift PassEvent">
       <span>Shift</span>
+      <img src={`${import.meta.env.BASE_URL}passevent.svg`} alt="" width={1161} height={130} />
     </Link>
   )
 }
