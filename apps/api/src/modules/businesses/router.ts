@@ -4,10 +4,18 @@ import { z } from 'zod';
 import { db } from '../../db.js';
 import { AppError } from '../../errors.js';
 import { requireAdmin, requireBusinessAccess } from '../auth/access.js';
-import { businessColumns, listResourceSettings, replaceWeeklyRules, type Business } from './store.js';
+import { mercadoPagoConfig, requireMercadoPago } from '../mercadopago/client.js';
+import { businessColumns, listPublicBusinesses, listResourceSettings, replaceWeeklyRules, type Business } from './store.js';
+
+export const publicBusinessesRouter = Router();
+
+publicBusinessesRouter.get('/', async (_request, response) => {
+  response.json({ businesses: await listPublicBusinesses() });
+});
 
 const businessInput = z.strictObject({
   cashEnabled: z.boolean({ error: 'Elegí si el club acepta efectivo.' }).optional(),
+  mercadoPagoEnabled: z.boolean().optional(),
   holdMinutes: z.int({ error: 'Ingresá la cantidad de minutos.' }).min(1, { error: 'Ingresá al menos 1 minuto.' })
     .max(60, { error: 'Ingresá como máximo 60 minutos.' }).optional(),
   whatsapp: z.string().regex(/^\+[1-9][0-9]{7,14}$/, { error: 'Usá el formato internacional, por ejemplo +5491112345678.' })
@@ -62,7 +70,8 @@ async function readClubSettings(businessId: string) {
     { bind: { businessId }, type: QueryTypes.SELECT },
   );
   if (!business) throw new AppError(404, 'BUSINESS_NOT_FOUND', 'No encontramos el club.');
-  return { business, resources: await listResourceSettings(businessId) };
+  return { business, resources: await listResourceSettings(businessId),
+    mercadoPagoConfigured: Boolean(mercadoPagoConfig()) };
 }
 
 export const businessesRouter = Router();
@@ -78,15 +87,17 @@ businessesRouter.patch('/:businessId/settings', requireAdmin, async (request, re
   if (!input.success) {
     throw new AppError(400, 'INVALID_CLUB_SETTINGS', 'Revisá los ajustes del club.', fieldErrors(input.error));
   }
-  const { cashEnabled, holdMinutes, whatsapp, customerCancelMinutes } = input.data;
+  const { cashEnabled, mercadoPagoEnabled, holdMinutes, whatsapp, customerCancelMinutes } = input.data;
+  if (mercadoPagoEnabled) requireMercadoPago();
   await db.query(
     `UPDATE businesses SET cash_enabled = COALESCE($cashEnabled, cash_enabled),
+      mercadopago_enabled = COALESCE($mercadoPagoEnabled, mercadopago_enabled),
       hold_minutes = COALESCE($holdMinutes, hold_minutes),
       whatsapp = CASE WHEN $hasWhatsapp THEN $whatsapp ELSE whatsapp END,
       customer_cancel_minutes = CASE WHEN $hasCancelPolicy THEN $customerCancelMinutes ELSE customer_cancel_minutes END
       WHERE id = $businessId`,
     { bind: {
-      businessId, cashEnabled: cashEnabled ?? null, holdMinutes: holdMinutes ?? null,
+      businessId, cashEnabled: cashEnabled ?? null, mercadoPagoEnabled: mercadoPagoEnabled ?? null, holdMinutes: holdMinutes ?? null,
       hasWhatsapp: whatsapp !== undefined, whatsapp: whatsapp ?? null,
       hasCancelPolicy: customerCancelMinutes !== undefined, customerCancelMinutes: customerCancelMinutes ?? null,
     } },

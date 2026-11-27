@@ -7,9 +7,12 @@
   "scripts": {
     "dev:api": "npm run dev -w @passevent/api",
     "dev:web": "npm run dev -w @passevent/web",
+    "start": "npm run start -w @passevent/api",
     "build": "npm run build --workspaces",
     "typecheck": "npm run typecheck --workspaces",
     "db:migrate": "npm run db:migrate -w @passevent/api",
+    "db:migrate:prod": "npm run db:migrate:prod -w @passevent/api",
+    "admin:grant-operator": "npm run admin:grant-operator -w @passevent/api --",
     "db:seed": "npm run db:seed -w @passevent/api",
     "db:seed:settlements": "npm run db:seed:settlements -w @passevent/api",
     "test": "npm run test -w @passevent/api"

@@ -1,12 +1,19 @@
 import { QueryTypes, type Transaction } from 'sequelize';
 import { db } from '../../db.js';
+import { mercadoPagoConfig } from '../mercadopago/client.js';
 
-export type Business = {
+export type BusinessProfile = {
+  name: string;
+  description: string | null;
+  photoVersion: string | null;
+};
+
+export type Business = BusinessProfile & {
   id: string;
   slug: string;
-  name: string;
   timeZone: string;
   cashEnabled: boolean;
+  mercadoPagoEnabled: boolean;
   holdMinutes: number;
   whatsapp: string | null;
   customerCancelMinutes: number | null;
@@ -26,8 +33,22 @@ export type ResourceSettings = {
   rules: WeeklyRule[];
 };
 
-export const businessColumns = `id, slug, name, time_zone AS "timeZone", cash_enabled AS "cashEnabled",
-  hold_minutes AS "holdMinutes", whatsapp, customer_cancel_minutes AS "customerCancelMinutes"`;
+export const businessProfileColumns = `name, description, photo_version AS "photoVersion"`;
+export const businessColumns = `id, slug, ${businessProfileColumns}, time_zone AS "timeZone", cash_enabled AS "cashEnabled",
+  mercadopago_enabled AS "mercadoPagoEnabled", hold_minutes AS "holdMinutes", whatsapp, customer_cancel_minutes AS "customerCancelMinutes"`;
+
+export function listPublicBusinesses(): Promise<Pick<Business, 'slug' | 'name'>[]> {
+  return db.query(
+    `SELECT b.slug, b.name FROM businesses b
+      WHERE EXISTS (
+        SELECT 1 FROM resources r JOIN weekly_rules w ON w.resource_id = r.id
+        WHERE r.business_id = b.id AND w.end_minute - w.start_minute >= r.duration_minutes
+          AND (b.cash_enabled OR (b.mercadopago_enabled AND $mercadoPagoConfigured AND r.price_cents > 0))
+      )
+      ORDER BY lower(b.name), b.slug`,
+    { type: QueryTypes.SELECT, bind: { mercadoPagoConfigured: Boolean(mercadoPagoConfig()) } },
+  );
+}
 
 export async function findBusinessBySlug(slug: string): Promise<Business | undefined> {
   const [business] = await db.query<Business>(

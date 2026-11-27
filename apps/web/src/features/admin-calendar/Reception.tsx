@@ -3,16 +3,17 @@ import type { FormEvent } from 'react'
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router'
 import { api, ApiError, errorMessage } from '../../shared/api'
 import type { FieldErrors, Session } from '../../shared/api'
-import { Button, Field, focusFirstError, Notice, PageShell, useTitle } from '../../shared/ui'
+import { Button, Field, focusFirstError, Notice, PageShell, PasswordField, useTitle } from '../../shared/ui'
 import { ClubSettings } from '../club-settings/ClubSettings'
 import { OperatorSettlements } from '../settlements/OperatorSettlements'
-import { SettlementLedger } from '../settlements/SettlementLedger'
-import { SettlementReport } from '../settlements/SettlementReport'
+import { ClubBalance } from '../settlements/ClubBalance'
 import { Agenda } from './Agenda'
 import { BookingSearch } from './BookingSearch'
+import { ClubHome } from './ClubHome'
 import { ReceptionShell } from './ReceptionShell'
 
 const receptionHome = '/recepcion'
+const receptionAgenda = '/recepcion/agenda'
 const operatorHome = '/recepcion/operador'
 const reconciliationPath = `${operatorHome}/conciliacion`
 
@@ -25,18 +26,26 @@ export function Reception() {
   const [params, setParams] = useSearchParams()
   const location = useLocation()
   const path = location.pathname.replace(/\/$/, '')
+  const home = path === receptionHome
   const settings = path === '/recepcion/configuracion'
+  const courts = path === '/recepcion/canchas'
   const search = path === '/recepcion/buscar'
   const settlements = path === '/recepcion/liquidaciones'
   const reconciliation = path === reconciliationPath
   const operator = path === operatorHome || reconciliation
-  const heading = reconciliation ? 'Conciliación' : operator ? 'Liquidaciones por club' : settlements ? 'Liquidaciones'
-    : settings ? 'Configuración' : search ? 'Buscar reservas' : 'Agenda de recepción'
+  const heading = operator ? 'Liquidaciones por club' : settlements ? 'Liquidaciones'
+    : courts ? 'Canchas y horarios' : settings ? 'Configuración' : search ? 'Buscar reservas'
+      : home ? 'Inicio' : 'Agenda de recepción'
   const business = session?.businesses.find((member) => member.id === params.get('club')) ?? session?.businesses[0]
   const expire = useCallback(() => {
     setSession(null)
     setLogoutError('')
   }, [])
+  function updateClubName(businessId: string, name: string) {
+    setSession((previous) => previous && {
+      ...previous, businesses: previous.businesses.map((member) => member.id === businessId ? { ...member, name } : member),
+    })
+  }
 
   useTitle(session ? heading : 'Recepción')
 
@@ -87,28 +96,31 @@ export function Reception() {
   }
 
   const operatorAccount = session.platformOperator
-  if (path === receptionHome && operatorAccount) return <Navigate replace to={operatorHome} />
+  if (home && operatorAccount) return <Navigate replace to={operatorHome} />
+  if (home && params.has('fecha')) return <Navigate replace to={`${receptionAgenda}${location.search}`} />
 
   const operatorParams = new URLSearchParams(params)
   operatorParams.delete('seccion')
   const operatorSearch = operatorParams.size ? `?${operatorParams}` : ''
-  if (path === operatorHome && params.get('seccion') === 'conciliacion') {
-    return <Navigate replace to={`${reconciliationPath}${operatorSearch}`} />
+  if (reconciliation || (path === operatorHome && params.get('seccion') === 'conciliacion')) {
+    return <Navigate replace to={`${operatorHome}${operatorSearch}`} />
   }
   const query = business ? `?${new URLSearchParams({ club: business.id })}` : ''
+  const settingsTo = `/recepcion/configuracion${query}`
   const items = operatorAccount ? [
     { label: 'Liquidaciones por club', to: `${operatorHome}${operatorSearch}` },
-    { label: 'Conciliación', to: `${reconciliationPath}${operatorSearch}` },
   ] : business ? [
-    { label: 'Agenda', to: `${receptionHome}${query}` },
+    { label: 'Inicio', to: `${receptionHome}${query}` },
+    { label: 'Agenda', to: `${receptionAgenda}${query}` },
     { label: 'Buscar reservas', to: `/recepcion/buscar${query}` },
-    { label: 'Configuración', to: `/recepcion/configuracion${query}` },
+    { label: 'Canchas y horarios', to: `/recepcion/canchas${query}` },
+    { label: 'Configuración', to: settingsTo },
     { label: 'Liquidaciones', to: `/recepcion/liquidaciones${query}` },
   ] : []
   const clubPage = !operatorAccount && !operator && business
 
   return (
-    <ReceptionShell title={operatorAccount ? 'Operador' : 'Recepción'} home={operatorAccount ? operatorHome : receptionHome}
+    <ReceptionShell title={operatorAccount ? 'Operador' : 'Recepción'} home={operatorAccount ? operatorHome : `${receptionHome}${query}`}
       items={items} email={session.admin.email} signingOut={signingOut} onSignOut={() => void signOut()}>
       <main className="page admin-page" id="contenido" tabIndex={-1}>
         <div className="page-heading admin-heading">
@@ -116,7 +128,7 @@ export function Reception() {
             {operatorAccount ? <p className="page-caption">PassEvent</p> : clubPage && <p className="page-caption">{clubPage.name}</p>}
             <h1>{heading}</h1>
           </div>
-          {clubPage && <div className="admin-tools">
+          {clubPage && ((!home && !courts) || session.businesses.length > 1) && <div className="admin-tools">
             {session.businesses.length > 1 && (
               <div className="compact-field">
                 <label htmlFor="reception-club">Club</label>
@@ -125,15 +137,15 @@ export function Reception() {
                 </select>
               </div>
             )}
-            <Link className="button button-secondary" to={`/club/${encodeURIComponent(clubPage.slug)}`}>Ver página del club</Link>
+            {!home && !courts && <Link className="button button-secondary" to={`/club/${encodeURIComponent(clubPage.slug)}`}>
+              Ver página del club
+            </Link>}
           </div>}
         </div>
         {logoutError && <Notice tone="error">{logoutError}</Notice>}
-        {operator ? (operatorAccount ? (reconciliation
-          ? <SettlementLedger onSessionExpired={expire} />
-          : <OperatorSettlements onSessionExpired={expire} />)
+        {operator ? (operatorAccount ? <OperatorSettlements onSessionExpired={expire} />
           : <AccountAccessNotice busy={signingOut} onSwitch={() => void signOut()}
-              destination={business ? { path: `/recepcion${query}`, label: 'Ir a la agenda' } : undefined}>
+              destination={business ? { path: `${receptionAgenda}${query}`, label: 'Ir a la agenda' } : undefined}>
               Esta sección requiere una cuenta de operador de PassEvent.
             </AccountAccessNotice>)
           : !clubPage ? <AccountAccessNotice busy={signingOut} onSwitch={() => void signOut()}
@@ -142,9 +154,13 @@ export function Reception() {
                 ? 'Ingresaste como operador de PassEvent. Para abrir esta sección, usá una cuenta de recepción del club.'
                 : `La cuenta ${session.admin.email} necesita acceso a un club. Pedí que te asignen uno o cambiá de cuenta.`}
             </AccountAccessNotice>
-          : settlements ? <SettlementReport key={clubPage.id} businessId={clubPage.id} onSessionExpired={expire} />
-          : settings ? (
-          <ClubSettings key={clubPage.id} businessId={clubPage.id} onSessionExpired={expire} />
+          : home ? <ClubHome key={clubPage.id} businessId={clubPage.id} slug={clubPage.slug} settingsTo={settingsTo}
+            onSessionExpired={expire} />
+          : settlements ? <ClubBalance key={clubPage.id} businessId={clubPage.id} onSessionExpired={expire} />
+          : settings || courts ? (
+          <ClubSettings key={`${clubPage.id}:${path}`} businessId={clubPage.id}
+            section={courts ? 'courts' : 'settings'} onSessionExpired={expire}
+            onNameChanged={(name) => updateClubName(clubPage.id, name)} />
         ) : search ? (
           <BookingSearch key={clubPage.id} businessId={clubPage.id} onSessionExpired={expire} />
         ) : (
@@ -175,7 +191,6 @@ function AccountAccessNotice({ children, busy, onSwitch, destination }: {
 function SignIn({ onSignedIn }: { onSignedIn: (session: Session) => void }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [visible, setVisible] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [fields, setFields] = useState<FieldErrors>({})
@@ -218,17 +233,13 @@ function SignIn({ onSignedIn }: { onSignedIn: (session: Session) => void }) {
           {error && <Notice tone="error">{error}</Notice>}
           <Field id="login-email" name="email" label="Email" required type="email"
             autoComplete="username" value={email} error={fields.email} onChange={(event) => setEmail(event.target.value)} />
-          <div className="password-field">
-            <Field id="login-password" name="password" label="Contraseña" required type={visible ? 'text' : 'password'}
-              autoComplete="current-password" value={password} error={fields.password}
-              onChange={(event) => setPassword(event.target.value)} />
-            <Button variant="plain" aria-controls="login-password" onClick={() => setVisible(!visible)}>
-              {visible ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-            </Button>
-          </div>
+          <PasswordField id="login-password" name="password" label="Contraseña" required
+            autoComplete="current-password" value={password} error={fields.password}
+            onChange={(event) => setPassword(event.target.value)} />
           <Button type="submit" busy={busy}>Ingresar</Button>
         </form>
       </section>
+      <p className="auth-alternative">¿Querés ofrecer turnos? <Link to="/registrar-club">Registrá tu club</Link></p>
     </>
   )
 }

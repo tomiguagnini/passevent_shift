@@ -2,6 +2,7 @@ import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { requireAdmin, requireBusinessAccess, requirePlatformOperator } from '../../auth/access.js';
 import { validate } from '../../bookings/validation.js';
+import { balanceToday, clubBalance, registerClubTransfer } from '../balance.js';
 import { sendSettlementCsv } from './export.js';
 import { settlementReport } from './report.js';
 import { closeSettlement, previewSettlement, recordTransfer, settlementDetail } from './service.js';
@@ -20,6 +21,10 @@ const transferSchema = z.strictObject({
   reference: z.string().trim().min(1, 'Ingresá la referencia bancaria.').max(160)
     .refine((value) => !/\p{Cc}/u.test(value), 'Ingresá una referencia sin caracteres de control.'),
 });
+const clubTransferSchema = transferSchema.extend({
+  requestId: z.uuid(),
+  transferredOn: z.preprocess((value) => value === '' ? undefined : value, calendarDate.optional()),
+});
 const settingsSchema = z.strictObject({
   frequency: z.enum(['daily', 'weekly', 'monthly']).optional(),
   serviceFee: z.strictObject({
@@ -32,6 +37,12 @@ const pageSchema = z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(z.numbe
 
 function queryPeriod(request: Request) {
   return validate(periodSchema, { from: request.query.from, to: request.query.to }, 'Revisá el período elegido.');
+}
+
+function balancePeriod(request: Request) {
+  const today = balanceToday();
+  return validate(periodSchema, { from: request.query.from ?? `${today.slice(0, 7)}-01`, to: request.query.to ?? today },
+    'Revisá el período elegido.');
 }
 
 function reportPage(request: Request) {
@@ -62,6 +73,15 @@ operatorSettlementRouter.get('/businesses/:businessId/report', async (request, r
   response.json(await settlementReport(businessId(request.params.businessId), queryPeriod(request), reportPage(request)));
 });
 
+operatorSettlementRouter.get('/businesses/:businessId/balance', async (request, response) => {
+  response.json(await clubBalance(businessId(request.params.businessId), balancePeriod(request), true, reportPage(request)));
+});
+
+operatorSettlementRouter.post('/businesses/:businessId/transfers', async (request, response) => {
+  const input = validate(clubTransferSchema, request.body, 'Revisá los datos del giro.');
+  response.status(201).json(await registerClubTransfer(businessId(request.params.businessId), response.locals.adminId, input));
+});
+
 operatorSettlementRouter.get('/businesses/:businessId/preview', async (request, response) => {
   response.json(await previewSettlement(businessId(request.params.businessId), queryPeriod(request)));
 });
@@ -87,15 +107,5 @@ operatorSettlementRouter.post('/closings/:id/transfer', async (request, response
 export const clubSettlementRouter = Router();
 clubSettlementRouter.get('/:businessId/settlements', requireAdmin, async (request, response) => {
   const id = await requireBusinessAccess(response.locals.adminId, request.params.businessId);
-  response.json(await settlementReport(id, queryPeriod(request), reportPage(request)));
-});
-
-clubSettlementRouter.get('/:businessId/settlements/:id', requireAdmin, async (request, response) => {
-  const id = await requireBusinessAccess(response.locals.adminId, request.params.businessId);
-  response.json(await settlementDetail(closingId(request.params.id), id));
-});
-
-clubSettlementRouter.get('/:businessId/settlements/:id/export', requireAdmin, async (request, response) => {
-  const id = await requireBusinessAccess(response.locals.adminId, request.params.businessId);
-  await sendSettlementCsv(response, closingId(request.params.id), id);
+  response.json(await clubBalance(id, balancePeriod(request), false, reportPage(request)));
 });

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { link, mkdir, rm, writeFile } from 'node:fs/promises';
+import { isIP } from 'node:net';
 import { join, resolve } from 'node:path';
 import nodemailer from 'nodemailer';
 import type SMTPTransport from 'nodemailer/lib/smtp-transport/index.js';
@@ -26,43 +27,68 @@ export type OutgoingNotice = {
   paymentStatus: string;
 };
 
+type SmtpConnection = Pick<SMTPTransport.Options, 'host' | 'port' | 'secure' | 'auth'>;
+
+// null means SMTP is disabled. undefined means the configuration is incomplete or invalid.
+function readSmtpConnection(): SmtpConnection | null | undefined {
+  const host = process.env.SMTP_HOST?.trim();
+  const rawPort = process.env.SMTP_PORT?.trim();
+  const user = process.env.SMTP_USER?.trim();
+  const pass = process.env.SMTP_PASS;
+  if (host || rawPort || user || pass) {
+    const port = Number(rawPort);
+    if (!host || (!isIP(host) && !/^[\da-z.-]+$/i.test(host))
+      || !rawPort || !/^\d{1,5}$/.test(rawPort) || port < 1 || port > 65_535 || !user || !pass?.trim()) return;
+    return { host, port, secure: port === 465 || port === 2465, auth: { user, pass } };
+  }
+
+  const smtpUrl = process.env.SMTP_URL?.trim();
+  if (!smtpUrl) return null;
+  try {
+    const url = new URL(smtpUrl);
+    if (!url.hostname || !['smtp:', 'smtps:'].includes(url.protocol)) return;
+    const secure = url.protocol === 'smtps:';
+    return {
+      host: url.hostname, port: Number(url.port) || (secure ? 465 : 587), secure,
+      auth: url.username ? { user: decodeURIComponent(url.username), pass: decodeURIComponent(url.password) } : undefined,
+    };
+  } catch { return undefined; }
+}
+
 export function readDeliveryConfiguration(): DeliveryConfiguration | undefined {
   const origin = config.appOrigin ?? (config.production ? undefined : 'http://localhost:5173');
   if (!origin || (!origin.startsWith('https://') && (config.production || !origin.startsWith('http://')))) return undefined;
 
-  const smtpUrl = process.env.SMTP_URL?.trim();
+  const connection = readSmtpConnection();
   const from = process.env.MAIL_FROM?.trim();
-  if (!smtpUrl) {
+  if (connection === null) {
     if (config.production) return undefined;
     return {
       channel: 'preview', origin, from: from || 'PassEvent Shift <turnos@passevent-shift.invalid>',
       directory: resolve(process.env.MAIL_PREVIEW_DIR?.trim() || '.local/mail'),
     };
   }
-  if (!from) return undefined;
+  if (!connection || !from) return undefined;
 
-  try {
-    const url = new URL(smtpUrl);
-    if (!url.hostname || !['smtp:', 'smtps:'].includes(url.protocol)) return undefined;
-    const secure = url.protocol === 'smtps:';
-    return {
-      channel: 'smtp', from, origin,
-      smtp: {
-        host: url.hostname,
-        port: Number(url.port) || (secure ? 465 : 587),
-        secure,
-        requireTLS: !secure,
-        auth: url.username ? { user: decodeURIComponent(url.username), pass: decodeURIComponent(url.password) } : undefined,
-        dnsTimeout: 10_000,
-        connectionTimeout: 10_000,
-        greetingTimeout: 10_000,
-        socketTimeout: 30_000,
-        disableFileAccess: true,
-        disableUrlAccess: true,
-      },
-    };
-  } catch {
-    return undefined;
+  return {
+    channel: 'smtp', from, origin,
+    smtp: {
+      ...connection,
+      requireTLS: !connection.secure,
+      dnsTimeout: 10_000,
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 30_000,
+      disableFileAccess: true,
+      disableUrlAccess: true,
+    },
+  };
+}
+
+export function validateMailEnvironment() {
+  if (readSmtpConnection() === null && !process.env.MAIL_FROM?.trim()) return;
+  if (readDeliveryConfiguration()?.channel !== 'smtp') {
+    throw new Error('Para enviar correos, completá SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS y MAIL_FROM, o usá SMTP_URL y MAIL_FROM.');
   }
 }
 

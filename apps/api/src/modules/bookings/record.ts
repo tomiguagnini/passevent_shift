@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 
 export type BookingStatus = 'pending' | 'confirmed' | 'expired' | 'cancelled';
-export const paymentStatuses = ['awaiting_method', 'cash_due', 'cash_paid', 'online_paid'] as const;
+export const paymentStatuses = ['awaiting_method', 'cash_due', 'cash_paid', 'online_pending', 'online_paid', 'online_refunded'] as const;
 export type PaymentStatus = typeof paymentStatuses[number];
 export type Customer = { name: string; phone: string; email: string };
 

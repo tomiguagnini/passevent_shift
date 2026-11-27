@@ -1,9 +1,15 @@
-export interface Business {
+export interface BusinessProfile {
+  name: string
+  description: string | null
+  photoVersion: string | null
+}
+
+export interface Business extends BusinessProfile {
   id: string
   slug: string
-  name: string
   timeZone: string
   cashEnabled: boolean
+  mercadoPagoEnabled: boolean
   holdMinutes: number
   whatsapp: string | null
   customerCancelMinutes: number | null
@@ -26,7 +32,7 @@ export interface Availability {
   date: string
   today: string
   lastDate: string
-  resources: (ResourceBase & { slots: Slot[] })[]
+  resources: (ResourceBase & { slots: (Slot & { mercadoPagoEnabled: boolean })[] })[]
 }
 
 export interface Hold extends Slot {
@@ -34,6 +40,9 @@ export interface Hold extends Slot {
   token: string
   expiresAt: string
   priceCents: number
+  cashEnabled: boolean
+  mercadoPagoEnabled: boolean
+  onlineQuote: { totalCents: number; priceCents?: number; serviceFeeCents?: number }
 }
 
 export interface ConfirmedBooking extends Slot {
@@ -52,7 +61,25 @@ export interface Session {
 }
 
 export type BookingStatus = 'pending' | 'confirmed' | 'expired' | 'cancelled'
-export type PaymentStatus = 'awaiting_method' | 'cash_due' | 'cash_paid' | 'online_paid'
+export type PaymentStatus = 'awaiting_method' | 'cash_due' | 'cash_paid' | 'online_pending' | 'online_paid' | 'online_refunded'
+
+export interface OnlinePayment {
+  provider: 'nave' | 'mercadopago'
+  status: 'starting' | 'pending' | 'rejected' | 'expired' | 'approved' | 'late_approved' | 'cancelled'
+    | 'refund_pending' | 'refunded' | 'partially_refunded' | 'charged_back'
+  businessSlug: string
+  bookingStatus: BookingStatus
+  amountCents: number
+  checkoutUrl: string | null
+  managementPath: string | null
+}
+
+export interface AdminOnlinePayment extends Omit<OnlinePayment, 'checkoutUrl' | 'managementPath'> {
+  reference: string | null
+  orderId: string
+  canRefund: boolean
+  canRefresh: boolean
+}
 
 export interface AgendaBooking extends Slot {
   bookingId: string
@@ -89,6 +116,7 @@ export interface SearchBooking extends AgendaBooking {
   timeZone: string
   customerEmail: string | null
   customerPhone: string | null
+  onlinePayment: boolean
 }
 
 export interface SearchBookingsResult {
@@ -147,6 +175,7 @@ export type SettingsResource = ResourceBase & { rules: WeeklyRule[] }
 export interface SettingsData {
   business: Business
   resources: SettingsResource[]
+  mercadoPagoConfigured: boolean
 }
 
 export type FieldErrors = Record<string, string>
@@ -204,8 +233,14 @@ export function withDate(path: string, date: string | null) {
   return date ? `${path}?${new URLSearchParams({ date })}` : path
 }
 
+export const publicBusinessesPath = '/public/businesses'
+
 export function publicPath(slug: string) {
-  return `/public/businesses/${encodeURIComponent(slug)}`
+  return `${publicBusinessesPath}/${encodeURIComponent(slug)}`
+}
+
+export function clubPhotoUrl({ slug, photoVersion }: Pick<Business, 'slug' | 'photoVersion'>) {
+  return photoVersion ? `/api${publicPath(slug)}/photo/${encodeURIComponent(photoVersion)}` : undefined
 }
 
 export function adminPath(id: string) {

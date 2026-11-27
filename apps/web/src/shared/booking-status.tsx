@@ -11,7 +11,9 @@ export const paymentLabels = {
   awaiting_method: 'Sin confirmar',
   cash_due: 'A cobrar en cancha',
   cash_paid: 'Cobrado',
+  online_pending: 'Pago online pendiente',
   online_paid: 'Pagado online',
+  online_refunded: 'Pago online revertido',
 } as const
 
 export function BookingStatusBadge({ status }: { status: BookingStatus }) {
@@ -26,8 +28,9 @@ export function PaymentStatusBadge({ booking, payment, forPlayer = false }: {
 }) {
   const paid = payment === 'cash_paid' || payment === 'online_paid'
   const due = payment === 'cash_due' && booking === 'confirmed'
-  const tone = paid ? 'success' : due ? 'warning' : 'muted'
+  const tone = paid ? 'success' : due || (payment === 'online_pending' && booking === 'pending') ? 'warning' : 'muted'
   const label = paid ? paymentLabels[payment] : due ? (forPlayer ? 'Pagás en cancha' : paymentLabels.cash_due)
+    : payment === 'online_pending' || payment === 'online_refunded' ? paymentLabels[payment]
     : booking === 'pending' ? paymentLabels.awaiting_method : 'Sin cobro'
   return <span className={`status-pill status-${tone}`}>{label}</span>
 }

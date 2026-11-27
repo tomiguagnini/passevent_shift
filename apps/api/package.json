@@ -8,6 +8,8 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "db:migrate": "node --env-file-if-exists=.env --import=tsx src/migrate-cli.ts",
+    "db:migrate:prod": "node --env-file-if-exists=.env dist/migrate-cli.js",
+    "admin:grant-operator": "node --env-file-if-exists=.env dist/grant-operator-cli.js",
     "db:seed": "node --env-file-if-exists=.env --import=tsx src/seed.ts",
     "db:seed:settlements": "node --env-file-if-exists=.env --import=tsx src/seed-settlements.ts",
     "test": "vitest run"

@@ -1,8 +1,8 @@
-import { useEffect, useId, useRef } from 'react'
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react'
-import { Link } from 'react-router'
+import { useEffect, useId, useRef, useState } from 'react'
+import type { ComponentPropsWithRef, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react'
+import { Link, NavLink } from 'react-router'
 import type { FieldErrors } from './api'
-import { whatsappLink } from './format'
+import { revocationWhatsapp, supportInstagram, supportPhone, supportWhatsapp } from './support'
 
 export function useTitle(title: string) {
   useEffect(() => {
@@ -13,8 +13,8 @@ export function useTitle(title: string) {
 export function Wordmark({ to }: { to: string }) {
   return (
     <Link to={to} className="wordmark" aria-label="PassEvent Shift">
-      <span className="brand-court" aria-hidden="true" />
-      <span>PassEvent <strong>Shift</strong></span>
+      <img src={`${import.meta.env.BASE_URL}passevent.svg`} alt="" width={1161} height={130} />
+      <span>Shift</span>
     </Link>
   )
 }
@@ -29,37 +29,57 @@ export function SkipToContent() {
   }}>Saltar al contenido</a>
 }
 
+export function SiteFooter() {
+  return (
+    <footer className="site-footer">
+      <div className="site-footer-inner">
+        <div className="site-footer-contact">
+          <strong>Atención al cliente</strong>
+          <a href={supportWhatsapp} target="_blank" rel="noopener noreferrer">WhatsApp {supportPhone}</a>
+          <a href={supportInstagram} target="_blank" rel="noopener noreferrer">Instagram @passevent.ar</a>
+        </div>
+        <nav className="site-footer-links" aria-label="Información legal">
+          <Link to="/terminos-y-condiciones">Términos y condiciones</Link>
+          <Link to="/politica-de-reservas">Política de reservas</Link>
+          <Link to="/politica-de-privacidad">Política de privacidad</Link>
+          <a href={revocationWhatsapp} target="_blank" rel="noopener noreferrer">Solicitar revocación por WhatsApp</a>
+        </nav>
+        <p className="site-footer-rights">© {new Date().getFullYear()} PassEvent. Todos los derechos reservados.</p>
+      </div>
+    </footer>
+  )
+}
+
 export function PageShell({ children, reception = false }: {
   children: ReactNode
   reception?: boolean
 }) {
-  const supportPhone = import.meta.env.VITE_PASSEVENT_WHATSAPP as string | undefined
-  const supportLink = whatsappLink(supportPhone)
-
   return (
     <>
       <SkipToContent />
       <header className="site-header">
         <div className="site-header-inner">
           <Wordmark to={reception ? '/recepcion' : '/'} />
-          <Link className="header-link" to={reception ? '/' : '/recepcion'}>
-            {reception ? 'Reservas' : 'Recepción'}
-          </Link>
+          <nav className="site-navigation" aria-label="Navegación principal">
+            {reception ? (
+              <Link className="header-link" to="/clubes">Reservas</Link>
+            ) : (
+              <>
+                <NavLink className="header-link" to="/" end>Inicio</NavLink>
+                <NavLink className="header-link" to="/clubes">Clubes</NavLink>
+              </>
+            )}
+          </nav>
         </div>
       </header>
       {children}
-      <footer className="site-footer">
-        <span>PassEvent Shift</span>
-        {!reception && supportLink && (
-          <a href={supportLink} target="_blank" rel="noreferrer">Reclamos a PassEvent · {supportPhone}</a>
-        )}
-      </footer>
+      <SiteFooter />
     </>
   )
 }
 
 export function Button({ children, busy, variant = 'primary', className = '', disabled, ...props }:
-  ButtonHTMLAttributes<HTMLButtonElement> & {
+  ComponentPropsWithRef<'button'> & {
     busy?: boolean
     variant?: 'primary' | 'secondary' | 'plain' | 'danger'
   }) {
@@ -117,22 +137,36 @@ export function Notice({ children, tone = 'info' }: {
   return <div className={`notice notice-${tone}`} role={tone === 'error' ? 'alert' : 'status'}>{children}</div>
 }
 
-export function Field({ label, hint, error, ...props }: InputHTMLAttributes<HTMLInputElement> & {
+export function Field({ label, hint, error, endAction, ...props }: InputHTMLAttributes<HTMLInputElement> & {
   label: string
   hint?: string
   error?: string
+  endAction?: ReactNode
   id: string
 }) {
   const guidance = error || hint
   const description = [props['aria-describedby'], guidance && `${props.id}-hint`].filter(Boolean).join(' ')
+  const input = <input {...props} aria-invalid={error ? true : undefined} aria-describedby={description || undefined} />
   return (
     <div className="field">
       <label htmlFor={props.id}>{label}</label>
-      <input {...props} aria-invalid={error ? true : undefined}
-        aria-describedby={description || undefined} />
+      {endAction ? <div className="field-with-action">{input}{endAction}</div> : input}
       {guidance && <span id={`${props.id}-hint`} className={error ? 'field-error' : 'muted'}>{guidance}</span>}
     </div>
   )
+}
+
+export function PasswordField({ toggleName = 'contraseña', ...props }: Omit<Parameters<typeof Field>[0], 'type' | 'endAction'> & {
+  toggleName?: string
+}) {
+  const [visible, setVisible] = useState(false)
+  const action = visible ? 'Ocultar' : 'Mostrar'
+  return <Field {...props} type={visible ? 'text' : 'password'} endAction={
+    <Button variant="plain" className="password-toggle" disabled={props.disabled}
+      aria-controls={props.id} aria-label={`${action} ${toggleName}`} onClick={() => setVisible(!visible)}>
+      {action}
+    </Button>
+  } />
 }
 
 export function SelectField({ label, error, children, ...props }: SelectHTMLAttributes<HTMLSelectElement> & {

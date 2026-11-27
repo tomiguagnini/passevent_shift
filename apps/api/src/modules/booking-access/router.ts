@@ -3,6 +3,8 @@ import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { AppError } from '../../errors.js';
 import { validate } from '../bookings/validation.js';
+import { mercadoPagoPaymentId } from '../mercadopago/client.js';
+import { readPublicPayment, receiveMercadoPagoPayment } from '../online-payments/service.js';
 import { bookingNotFound, cancelPrivateBooking, getPrivateBooking } from './service.js';
 import { verifiedBookingId } from './token.js';
 
@@ -27,6 +29,17 @@ bookingAccessRouter.use(rateLimit({
 
 bookingAccessRouter.get('/', async (request, response) => {
   response.json(await getPrivateBooking(accessId(request)));
+});
+
+bookingAccessRouter.get(['/payment', '/nave'], async (request, response) => {
+  response.json(await readPublicPayment(accessId(request)));
+});
+
+bookingAccessRouter.post('/payment/refresh', async (request, response) => {
+  const bookingId = accessId(request);
+  const { paymentId } = validate(z.strictObject({ paymentId: mercadoPagoPaymentId }), request.body, 'Revisá los datos del pago.');
+  await receiveMercadoPagoPayment(paymentId, bookingId);
+  response.json(await readPublicPayment(bookingId));
 });
 
 bookingAccessRouter.post('/cancel', async (request, response) => {

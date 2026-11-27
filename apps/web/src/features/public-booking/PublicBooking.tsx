@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { api, ApiError, errorMessage, publicPath, withDate } from '../../shared/api'
-import type { Availability, ConfirmedBooking, FieldErrors, Hold, Slot } from '../../shared/api'
+import type { Availability, ConfirmedBooking, FieldErrors, Hold, OnlinePayment, Slot } from '../../shared/api'
 import { addDays, dateTab, formatDay, formatHour, formatPrice, isCalendarDate, whatsappLink } from '../../shared/format'
 import { Button, Field, focusFirstError, Notice, PageShell, useTitle } from '../../shared/ui'
+import { ClubPublicIntro } from './ClubPublicIntro'
+import { rememberOnlinePayment } from './OnlinePaymentStatus'
 
 interface Selection {
   resourceId: string
@@ -21,6 +23,7 @@ export function PublicBooking() {
 }
 
 function BookingPage({ slug }: { slug: string }) {
+  const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const rawDate = params.get('fecha')
   const date = rawDate && isCalendarDate(rawDate) ? rawDate : null
@@ -34,6 +37,7 @@ function BookingPage({ slug }: { slug: string }) {
   const [confirmed, setConfirmed] = useState<ConfirmedBooking>()
   const [action, setAction] = useState<'hold' | 'confirm' | 'release'>()
   const [contact, setContact] = useState(emptyContact)
+  const [method, setMethod] = useState<'cash' | 'mercadopago'>('cash')
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [bookingError, setBookingError] = useState('')
   const [now, setNow] = useState(Date.now)
@@ -85,6 +89,7 @@ function BookingPage({ slug }: { slug: string }) {
         body: { resourceId: choice.resourceId, startsAt: choice.slot.startsAt },
       })
       setNow(Date.now())
+      setMethod(result.cashEnabled ? 'cash' : 'mercadopago')
       setHold(result)
     } catch (error) {
       setSelection(undefined)
@@ -96,7 +101,7 @@ function BookingPage({ slug }: { slug: string }) {
     }
   }
 
-  async function confirmCash(event: FormEvent<HTMLFormElement>) {
+  async function confirmBooking(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!hold || action || confirmed) return
     const form = event.currentTarget
@@ -120,7 +125,17 @@ function BookingPage({ slug }: { slug: string }) {
 
     setAction('confirm')
     try {
-      const result = await api<ConfirmedBooking>(`${path}/holds/${hold.bookingId}/cash`, {
+      const checkoutPath = `${path}/holds/${hold.bookingId}/${method}`
+      if (method === 'mercadopago') {
+        const result = await api<OnlinePayment & { path: string }>(checkoutPath, {
+          method: 'POST', token: hold.token, body: customer,
+        })
+        const remembered = rememberOnlinePayment(result.path)
+        if (result.checkoutUrl && remembered) window.location.assign(result.checkoutUrl)
+        else void navigate(result.path)
+        return
+      }
+      const result = await api<ConfirmedBooking>(checkoutPath, {
         method: 'POST',
         token: hold.token,
         body: customer,
@@ -195,10 +210,7 @@ function BookingPage({ slug }: { slug: string }) {
     <PageShell>
       <main className="page public-page" id="contenido" tabIndex={-1}>
         <div className="page-heading">
-          <div>
-            {business && <p className="page-caption">{business.name}</p>}
-            <h1>Reservá tu cancha</h1>
-          </div>
+          <ClubPublicIntro business={business} />
           {whatsapp && <a className="button button-secondary" href={whatsapp} target="_blank" rel="noreferrer">
             Consultar al club por WhatsApp
           </a>}
@@ -227,8 +239,8 @@ function BookingPage({ slug }: { slug: string }) {
                 <h2 id="horarios-titulo">Horarios disponibles</h2>
                 {slotListBusy && <Notice>Cargando horarios…</Notice>}
                 {!slotListBusy && !loadError && !hasSlots && <Notice>No quedan horarios para este día. Elegí otra fecha.</Notice>}
-                {!business?.cashEnabled && <Notice tone="warning">
-                  La reserva desde esta página requiere que el club habilite el pago en cancha.
+                {!business?.cashEnabled && !business?.mercadoPagoEnabled && <Notice tone="warning">
+                  Las reservas están temporalmente deshabilitadas. Volvé a intentar más tarde.
                 </Notice>}
                 {!slotListBusy && !loadError && hasSlots && (
                   <div className="court-grid">
@@ -249,7 +261,7 @@ function BookingPage({ slug }: { slug: string }) {
                                   <li key={slot.startsAt}>
                                     <button className="slot-button" type="button" aria-pressed={selected}
                                       aria-label={`${resource.name}, ${start}, ${formatPrice(resource.priceCents)}`}
-                                      disabled={Boolean(!business?.cashEnabled || action || hold || confirmed)}
+                                      disabled={Boolean((!business?.cashEnabled && !slot.mercadoPagoEnabled) || action || hold || confirmed)}
                                       onClick={() => void takeSlot({
                                         resourceId: resource.id,
                                         resourceName: resource.name,
@@ -291,7 +303,7 @@ function BookingPage({ slug }: { slug: string }) {
                   {remaining > 0 ? <p className="hold-timer">
                     Tiempo para confirmar <strong role="timer" aria-live="off">{countdown}</strong>
                   </p> : <Notice tone="warning">Terminó el tiempo de espera de este turno. Si intentaste confirmar, podés consultar el resultado volviendo a confirmar.</Notice>}
-                  <form noValidate className="form-stack" onSubmit={(event) => void confirmCash(event)}>
+                  <form noValidate className="form-stack" onSubmit={(event) => void confirmBooking(event)}>
                     <Field id="booking-name" name="name" label="Nombre y apellido" required autoComplete="name"
                       value={contact.name} error={fieldErrors.name} maxLength={100}
                       onChange={(event) => setContact({ ...contact, name: event.target.value })} />
@@ -301,8 +313,27 @@ function BookingPage({ slug }: { slug: string }) {
                     <Field id="booking-email" name="email" label="Email" required type="email" autoComplete="email"
                       value={contact.email} error={fieldErrors.email} maxLength={254}
                       onChange={(event) => setContact({ ...contact, email: event.target.value })} />
-                    <p className="muted">Pagás en efectivo al llegar a la cancha.</p>
-                    <Button type="submit" busy={action === 'confirm'} disabled={Boolean(action)}>Confirmar en efectivo</Button>
+                    {hold.cashEnabled && hold.mercadoPagoEnabled && <fieldset className="booking-payment-methods" disabled={Boolean(action)}>
+                      <legend>Forma de pago</legend>
+                      <label className="checkbox-field">
+                        <input type="radio" name="payment-method" checked={method === 'cash'}
+                          onChange={() => setMethod('cash')} /> Efectivo en cancha
+                      </label>
+                      <label className="checkbox-field">
+                        <input type="radio" name="payment-method" checked={method === 'mercadopago'}
+                          onChange={() => setMethod('mercadopago')} /> Online con Mercado Pago
+                      </label>
+                    </fieldset>}
+                    {method === 'mercadopago' ? <>
+                      <p><strong>Total con Mercado Pago {formatPrice(hold.onlineQuote.totalCents)}</strong>
+                        {hold.onlineQuote.serviceFeeCents !== undefined && <span className="muted">
+                          {' · Incluye '}{formatPrice(hold.onlineQuote.serviceFeeCents)} de cargo de servicio.
+                        </span>}
+                      </p>
+                    </> : <p className="muted">Pagás en efectivo al llegar a la cancha.</p>}
+                    <Button type="submit" busy={action === 'confirm'} disabled={Boolean(action)}>
+                      {method === 'mercadopago' ? 'Pagar con Mercado Pago' : 'Confirmar en efectivo'}
+                    </Button>
                     <Button variant="plain" busy={action === 'release'} disabled={Boolean(action)}
                       onClick={() => void releaseHold()}>Elegir otro horario</Button>
                   </form>

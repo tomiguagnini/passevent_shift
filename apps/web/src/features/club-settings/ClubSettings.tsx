@@ -1,27 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { useBlocker } from 'react-router'
+import { Link, useBlocker } from 'react-router'
 import { adminPath, api, ApiError, errorMessage } from '../../shared/api'
-import type { Business, FieldErrors, SettingsData, SettingsResource, WeeklyRule } from '../../shared/api'
+import type { Business, BusinessProfile, FieldErrors, SettingsData, SettingsResource } from '../../shared/api'
 import { formatPrice } from '../../shared/format'
 import { Button, Dialog, Field, focusFirstError, Notice, SelectField } from '../../shared/ui'
-
-const weekdays = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo']
+import { scheduleDraft, WeeklySchedule, weeklyRules } from './WeeklySchedule'
+import type { DraftRule } from './WeeklySchedule'
+import { ClubProfile } from './ClubProfile'
 
 interface ClubDraft {
   cashEnabled: boolean
+  mercadoPagoEnabled: boolean
   holdMinutes: string
   whatsapp: string
   customerCancelEnabled: boolean
   customerCancelValue: string
   customerCancelUnit: 'minutes' | 'hours'
-}
-
-interface DraftRule {
-  key: number
-  weekday: number
-  start: string
-  end: string
 }
 
 interface ResourceDraft {
@@ -32,13 +27,19 @@ interface ResourceDraft {
   rules: DraftRule[]
 }
 
-let nextRuleKey = 0
+function isListed(data: SettingsData, resources = data.resources) {
+  const { cashEnabled, mercadoPagoEnabled } = data.business
+  return resources.some(({ durationMinutes, rules, priceCents }) =>
+    (cashEnabled || (mercadoPagoEnabled && data.mercadoPagoConfigured && priceCents > 0))
+      && rules.some(({ startMinute, endMinute }) => endMinute - startMinute >= durationMinutes))
+}
 
 function settingDraft(business: Business): ClubDraft {
   const minutes = business.customerCancelMinutes ?? null
   const unit = minutes === null || minutes % 60 === 0 ? 'hours' : 'minutes'
   return {
     cashEnabled: business.cashEnabled,
+    mercadoPagoEnabled: business.mercadoPagoEnabled,
     holdMinutes: String(business.holdMinutes),
     whatsapp: business.whatsapp ?? '',
     customerCancelEnabled: minutes !== null,
@@ -47,61 +48,21 @@ function settingDraft(business: Business): ClubDraft {
   }
 }
 
-function minuteText(minute: number) {
-  const hour = Math.floor(minute / 60) % 24
-  return `${String(hour).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`
-}
-
-function parseMinute(time: string, end = false) {
-  if (!/^\d{2}:\d{2}$/.test(time)) return NaN
-  const [hour, minute] = time.split(':').map(Number)
-  return end && hour === 0 && minute === 0 ? 1440 : hour * 60 + minute
-}
-
 function resourceDraft(resource?: SettingsResource): ResourceDraft {
   return {
     id: resource?.id ?? null,
     name: resource?.name ?? '',
     duration: String(resource?.durationMinutes ?? 90),
     price: resource ? String(resource.priceCents / 100).replace('.', ',') : '',
-    rules: resource?.rules.map((rule) => ({
-      key: nextRuleKey++,
-      weekday: rule.weekday,
-      start: minuteText(rule.startMinute),
-      end: minuteText(rule.endMinute),
-    })) ?? [],
+    rules: resource ? scheduleDraft(resource.rules, resource.durationMinutes) : [],
   }
 }
 
-function weeklyRules(draft: DraftRule[], duration: number): { rules: WeeklyRule[]; errors: FieldErrors } {
-  const errors: FieldErrors = {}
-  const rules = draft.map((row) => ({
-    key: row.key,
-    weekday: row.weekday,
-    startMinute: parseMinute(row.start),
-    endMinute: parseMinute(row.end, true),
-  })).sort((a, b) => a.weekday - b.weekday || a.startMinute - b.startMinute)
-
-  for (const [index, rule] of rules.entries()) {
-    const previous = rules[index - 1]
-    if (!Number.isInteger(rule.startMinute)) errors[`start-${rule.key}`] = 'Elegí el horario de inicio.'
-    if (!Number.isInteger(rule.endMinute)) errors[`end-${rule.key}`] = 'Elegí el horario de cierre.'
-    if (rule.endMinute <= rule.startMinute) errors[`end-${rule.key}`] = 'El cierre debe ser posterior al inicio.'
-    else if (rule.endMinute - rule.startMinute < duration) errors[`end-${rule.key}`] = 'La franja debe admitir un turno completo.'
-    if (previous?.weekday === rule.weekday && previous.endMinute > rule.startMinute) {
-      errors[`start-${rule.key}`] = 'Esta franja coincide con la anterior.'
-    }
-  }
-
-  return {
-    rules: rules.map(({ weekday, startMinute, endMinute }) => ({ weekday, startMinute, endMinute })),
-    errors,
-  }
-}
-
-export function ClubSettings({ businessId, onSessionExpired }: {
+export function ClubSettings({ businessId, section, onSessionExpired, onNameChanged }: {
   businessId: string
+  section: 'courts' | 'settings'
   onSessionExpired: () => void
+  onNameChanged: (name: string) => void
 }) {
   const path = adminPath(businessId)
   const [data, setData] = useState<SettingsData>()
@@ -111,6 +72,7 @@ export function ClubSettings({ businessId, onSessionExpired }: {
   const [reload, setReload] = useState(0)
   const [loadError, setLoadError] = useState('')
   const [busy, setBusy] = useState<'club' | 'resource'>()
+  const [profilePending, setProfilePending] = useState({ dirty: false, busy: false })
   const [clubError, setClubError] = useState('')
   const [resourceError, setResourceError] = useState('')
   const [clubNotice, setClubNotice] = useState('')
@@ -122,7 +84,8 @@ export function ClubSettings({ businessId, onSessionExpired }: {
   const listHeading = useRef<HTMLHeadingElement>(null)
   const resourceDirty = Boolean(editing && JSON.stringify(editing) !== JSON.stringify(savedResource))
   const clubDirty = Boolean(draft && data && JSON.stringify(draft) !== JSON.stringify(settingDraft(data.business)))
-  const dirty = resourceDirty || clubDirty || Boolean(busy)
+  const saving = Boolean(busy) || profilePending.busy
+  const dirty = resourceDirty || clubDirty || profilePending.dirty || saving
   const blocker = useBlocker(dirty)
 
   useEffect(() => {
@@ -176,6 +139,19 @@ export function ClubSettings({ businessId, onSessionExpired }: {
     else showEditor(target)
   }
 
+  function updateSchedule(rules: DraftRule[], duration: string) {
+    if (!editing) return
+    setEditing({ ...editing, rules, duration })
+    setResourceFields((fields) => Object.fromEntries(Object.entries(fields).filter(([field]) =>
+      field !== 'rules' && !field.startsWith('start-') && !field.startsWith('end-')
+      && (field !== 'durationMinutes' || duration === editing.duration))))
+  }
+
+  function saveProfileResult(profile: BusinessProfile) {
+    setData((previous) => previous && { ...previous, business: { ...previous.business, ...profile } })
+    onNameChanged(profile.name)
+  }
+
   function reportFailure(error: unknown, form: HTMLFormElement, area: 'club' | 'resource') {
     if (error instanceof ApiError && error.status === 401) {
       onSessionExpired()
@@ -192,7 +168,7 @@ export function ClubSettings({ businessId, onSessionExpired }: {
 
   async function saveClub(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!draft || busy) return
+    if (!draft || saving) return
     const form = event.currentTarget
     const holdMinutes = Number(draft.holdMinutes)
     const whatsapp = draft.whatsapp.trim()
@@ -220,9 +196,10 @@ export function ClubSettings({ businessId, onSessionExpired }: {
     try {
       const result = await api<SettingsData>(`${path}/settings`, {
         method: 'PATCH',
-        body: { cashEnabled: draft.cashEnabled, holdMinutes, whatsapp: whatsapp || null, customerCancelMinutes },
+        body: { cashEnabled: draft.cashEnabled, mercadoPagoEnabled: data?.mercadoPagoConfigured ? draft.mercadoPagoEnabled : undefined,
+          holdMinutes, whatsapp: whatsapp || null, customerCancelMinutes },
       })
-      setData((previous) => previous && { ...previous, business: result.business })
+      setData((previous) => previous && { ...previous, business: result.business, mercadoPagoConfigured: result.mercadoPagoConfigured })
       setDraft(settingDraft(result.business))
       setClubNotice('Guardaste los ajustes del club.')
     } catch (error) {
@@ -276,7 +253,10 @@ export function ClubSettings({ businessId, onSessionExpired }: {
       const saved = resourceDraft(resource)
       setEditing(saved)
       setSavedResource(saved)
-      setResourceNotice('Guardaste la cancha y sus horarios.')
+      const newlyListed = data && !isListed(data) && isListed(data, [resource])
+      setResourceNotice(newlyListed
+        ? 'Guardaste los horarios. Tu club ya aparece en el listado de Clubes.'
+        : 'Guardaste la cancha y sus horarios.')
     } catch (error) {
       reportFailure(error, form, 'resource')
     } finally {
@@ -290,22 +270,52 @@ export function ClubSettings({ businessId, onSessionExpired }: {
       <Button variant="secondary" onClick={() => setReload((value) => value + 1)}>Reintentar</Button>
     </>
   )
-  if (!data || !draft) return <Notice>Cargando configuración…</Notice>
+  if (!data || !draft) return <Notice>{section === 'courts' ? 'Cargando canchas…' : 'Cargando configuración…'}</Notice>
+  const firstCourt = data.resources.length === 0
+  const listed = isListed(data)
 
   return (
     <>
-      <div className="settings-layout">
-        <section className="panel" aria-labelledby="config-club-titulo">
+      {section === 'courts' && <section className="panel club-publication" aria-labelledby="publicacion-titulo">
+        <div>
+          <h2 id="publicacion-titulo">{listed ? 'Tu club está publicado' : firstCourt ? 'Cargá tu primera cancha' : 'Publicá tus horarios'}</h2>
+          <p className="muted">{listed
+            ? 'Tu club aparece en el listado. Los jugadores pueden elegir un horario y reservar.'
+            : 'Habilitá una forma de pago y guardá al menos un horario semanal reservable para aparecer en el listado.'}</p>
+        </div>
+        {listed ? <Link className="button button-secondary" to={`/club/${encodeURIComponent(data.business.slug)}`}>
+          Ver página pública
+        </Link> : firstCourt && !editing && (
+          <Button disabled={Boolean(busy)} onClick={() => changeEditor({})}>Cargar primera cancha</Button>
+        )}
+      </section>}
+      {section === 'settings' && (
+        <div className="club-settings-layout">
+          <ClubProfile business={data.business} disabled={Boolean(busy)} onPending={setProfilePending}
+            onSaved={saveProfileResult} onSessionExpired={onSessionExpired} />
+          <section className="panel club-settings-panel" aria-labelledby="config-club-titulo">
           <h2 id="config-club-titulo">Ajustes del club</h2>
           <form noValidate className="form-stack" onSubmit={(event) => void saveClub(event)}>
             {clubError && <Notice tone="error">{clubError}</Notice>}
             {clubNotice && <Notice tone="success">{clubNotice}</Notice>}
-            <fieldset disabled={Boolean(busy)} className="form-stack">
+            <fieldset disabled={saving} className="form-stack">
               <label className="checkbox-field">
                 <input type="checkbox" name="cashEnabled" checked={draft.cashEnabled}
+                  aria-describedby="club-public-listing-hint"
                   onChange={(event) => setDraft({ ...draft, cashEnabled: event.target.checked })} />
                 Permitir pagar en efectivo en la cancha
               </label>
+              <label className="checkbox-field">
+                <input type="checkbox" name="mercadoPagoEnabled" checked={draft.mercadoPagoEnabled && data.mercadoPagoConfigured}
+                  disabled={!data.mercadoPagoConfigured} aria-describedby="club-mercado-pago-hint"
+                  onChange={(event) => setDraft({ ...draft, mercadoPagoEnabled: event.target.checked })} />
+                Permitir pagar online con Mercado Pago
+              </label>
+              <p id="club-mercado-pago-hint" className="muted">{data.mercadoPagoConfigured
+                ? 'Disponible para turnos con precio. Las devoluciones se gestionan desde Buscar reservas.'
+                : 'La plataforma todavía tiene que configurar Mercado Pago para habilitar esta opción.'}</p>
+              <p id="club-public-listing-hint" className="muted">Para aparecer en el listado público de Clubes, habilitá
+                una forma de pago y guardá al menos un horario semanal reservable.</p>
               <Field id="club-hold" name="holdMinutes" label="Tiempo para confirmar (minutos)" required type="number"
                 min={1} max={60} step={1} value={draft.holdMinutes} error={clubFields.holdMinutes}
                 onChange={(event) => setDraft({ ...draft, holdMinutes: event.target.value })} />
@@ -338,14 +348,17 @@ export function ClubSettings({ businessId, onSessionExpired }: {
                 )}
               </div>
             </fieldset>
-            <Button type="submit" busy={busy === 'club'} disabled={Boolean(busy) || !clubDirty}>Guardar ajustes</Button>
+            <Button type="submit" busy={busy === 'club'} disabled={saving || !clubDirty}>Guardar ajustes</Button>
           </form>
-        </section>
+          </section>
+        </div>
+      )}
 
+      {section === 'courts' && (
         <section className="panel" aria-labelledby="config-canchas-titulo">
           <div className="section-heading resource-heading">
             <h2 id="config-canchas-titulo" tabIndex={-1} ref={listHeading}>Canchas</h2>
-            <Button variant="secondary" disabled={Boolean(busy)} onClick={() => changeEditor({})}>Agregar cancha</Button>
+            {!firstCourt && <Button variant="secondary" disabled={Boolean(busy)} onClick={() => changeEditor({})}>Agregar cancha</Button>}
           </div>
           {data.resources.length === 0 && <Notice>Agregá una cancha para cargar sus horarios.</Notice>}
           {data.resources.length > 0 && <ul className="resource-list">
@@ -358,7 +371,7 @@ export function ClubSettings({ businessId, onSessionExpired }: {
             ))}
           </ul>}
         </section>
-      </div>
+      )}
 
       {editing && (
         <section className="panel resource-editor" aria-labelledby="resource-editor-titulo">
@@ -375,48 +388,13 @@ export function ClubSettings({ businessId, onSessionExpired }: {
                   onChange={(event) => setEditing({ ...editing, name: event.target.value })} />
                 <Field id="resource-duration" name="durationMinutes" label="Duración (minutos)" type="number" required
                   min={15} max={720} step={1} value={editing.duration} error={resourceFields.durationMinutes}
-                  onChange={(event) => setEditing({ ...editing, duration: event.target.value })} />
+                  onChange={(event) => updateSchedule(editing.rules, event.target.value)} />
                 <Field id="resource-price" name="priceCents" label="Precio del turno ($)" inputMode="decimal" required
                   value={editing.price} error={resourceFields.priceCents}
                   onChange={(event) => setEditing({ ...editing, price: event.target.value })} />
               </div>
-              <div>
-                <h3>Horarios semanales</h3>
-                <p className="muted">Cada franja se repite todas las semanas. Para cerrar a medianoche, elegí las 00:00 como fin.</p>
-              </div>
-              <div className="weekly-rules">
-                {weekdays.map((day, index) => {
-                  const weekday = index + 1
-                  const dayRules = editing.rules.filter((rule) => rule.weekday === weekday)
-                  return (
-                    <fieldset className="weekday-rules" key={day}>
-                      <legend>{day}</legend>
-                      {dayRules.length === 0 && <p className="muted">Cerrada</p>}
-                      {dayRules.map((rule) => (
-                        <div className="rule-row" key={rule.key}>
-                          <Field id={`start-${rule.key}`} name={`start-${rule.key}`} label="Inicio" type="time" required
-                            value={rule.start} error={resourceFields[`start-${rule.key}`]}
-                            onChange={(event) => setEditing({ ...editing, rules: editing.rules.map((row) =>
-                              row.key === rule.key ? { ...row, start: event.target.value } : row) })} />
-                          <Field id={`end-${rule.key}`} name={`end-${rule.key}`} label="Fin" type="time" required
-                            value={rule.end} error={resourceFields[`end-${rule.key}`]}
-                            onChange={(event) => setEditing({ ...editing, rules: editing.rules.map((row) =>
-                              row.key === rule.key ? { ...row, end: event.target.value } : row) })} />
-                          <Button variant="plain" aria-label={`Quitar franja del ${day.toLowerCase()} a las ${rule.start}`}
-                            onClick={() => setEditing({ ...editing, rules: editing.rules.filter((row) => row.key !== rule.key) })}>
-                            Quitar
-                          </Button>
-                        </div>
-                      ))}
-                      <Button variant="secondary" aria-label={`Agregar horario para el ${day.toLowerCase()}`}
-                        onClick={() => setEditing({
-                          ...editing,
-                          rules: [...editing.rules, { key: nextRuleKey++, weekday, start: '17:00', end: '23:00' }],
-                        })}>Agregar horario</Button>
-                    </fieldset>
-                  )
-                })}
-              </div>
+              <WeeklySchedule rules={editing.rules} duration={Number(editing.duration)} errors={resourceFields}
+                onChange={(rules) => updateSchedule(rules, editing.duration)} />
             </fieldset>
             <div className="inline-actions">
               <Button type="submit" busy={busy === 'resource'} disabled={Boolean(busy) || !resourceDirty}>Guardar cancha</Button>
@@ -427,7 +405,7 @@ export function ClubSettings({ businessId, onSessionExpired }: {
       )}
 
       {(queuedEdit || blocker.state === 'blocked') && (
-        <DiscardDialog saving={Boolean(busy)} onContinue={() => {
+        <DiscardDialog saving={saving} onContinue={() => {
           setQueuedEdit(undefined)
           if (blocker.state === 'blocked') blocker.reset()
         }} onDiscard={() => {

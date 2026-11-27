@@ -4,7 +4,7 @@ import { Notice, SelectField } from '../../shared/ui'
 import { operatorPath } from './model'
 import type { SettlementBusiness } from './model'
 import { LoadError, useSettlementQuery } from './settlement-ui'
-import { SettlementReport } from './SettlementReport'
+import { ClubBalance } from './ClubBalance'
 import { ServiceFeeForm } from './ServiceFeeForm'
 
 export function OperatorSettlements({ onSessionExpired }: { onSessionExpired: () => void }) {
@@ -34,9 +34,9 @@ export function OperatorSettlements({ onSessionExpired }: { onSessionExpired: ()
       {!clubs.value && clubs.loading && <Notice>Cargando clubes…</Notice>}
       {clubs.value && !selected && <Notice>No hay clubes para liquidar.</Notice>}
       {selected && <Fragment key={selected.id}>
+        <ClubBalance businessId={selected.id} operator onSessionExpired={onSessionExpired} />
         <ServiceFeeForm businessId={selected.id} serviceFee={selected.serviceFee}
           onSaved={clubs.reload} onSessionExpired={onSessionExpired} />
-        <SettlementReport businessId={selected.id} operator onSessionExpired={onSessionExpired} />
       </Fragment>}
     </div>
   )

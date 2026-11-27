@@ -103,6 +103,22 @@ afterAll(async () => {
 });
 
 describe('reserva individual por club', () => {
+  it('publica una sola entrada por club con horarios y cobro en efectivo habilitado', async () => {
+    const path = '/api/public/businesses';
+    const { body } = await player.get(path).expect(200);
+    expect(body.businesses.filter((club: { slug: string }) => club.slug === business.slug))
+      .toEqual([{ slug: business.slug, name: 'Club principal' }]);
+    expect(body.businesses).not.toContainEqual(expect.objectContaining({ slug: otherBusiness.slug }));
+
+    try {
+      await reception.patch(`${adminPath}/settings`).send({ cashEnabled: false }).expect(200);
+      const disabled = await player.get(path).expect(200);
+      expect(disabled.body.businesses).not.toContainEqual(expect.objectContaining({ slug: business.slug }));
+    } finally {
+      await reception.patch(`${adminPath}/settings`).send({ cashEnabled: true }).expect(200);
+    }
+  });
+
   it('calcula y persiste los cuatro turnos de 90 minutos para dos canchas', async () => {
     const date = testDate(1);
     const { body } = await player.get(`${publicPath}/availability`).query({ date }).expect(200);

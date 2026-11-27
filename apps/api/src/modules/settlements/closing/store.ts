@@ -72,8 +72,8 @@ export function eligibleLines(businessId: string, to: string, transaction?: Tran
 }
 
 export async function getClosing(id: string, businessId?: string, transaction?: Transaction, lock = false) {
-  const [closing] = await db.query<ClosingRow>(`
-    SELECT ${closingFields}
+  const [closing] = await db.query<ClosingRow & { businessId: string }>(`
+    SELECT ${closingFields}, c.business_id AS "businessId"
     FROM settlement_closings c
     WHERE c.id = $id AND ($businessId::uuid IS NULL OR c.business_id = $businessId)
     ${lock ? 'FOR UPDATE OF c' : ''}

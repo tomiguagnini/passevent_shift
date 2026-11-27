@@ -4,6 +4,7 @@ import { db } from '../../db.js';
 import { AppError } from '../../errors.js';
 import { findBusinessBySlug, listResourceSettings, type WeeklyRule } from '../businesses/store.js';
 import { ensureBusinessFixed } from '../fixed/service.js';
+import { checkoutHoldSeconds, mercadoPagoConfig } from '../mercadopago/client.js';
 import { calendarWindow, localWallTime } from '../scheduling/dates.js';
 
 type Slot = { startsAt: string; endsAt: string };
@@ -64,8 +65,9 @@ export async function listAvailability(slug: string, date?: string) {
     else busyByResource.set(occupancy.resourceId, [occupancy]);
   }
 
+  const mercadoPagoEnabled = business.mercadoPagoEnabled && Boolean(mercadoPagoConfig());
   return {
-    business,
+    business: { ...business, mercadoPagoEnabled },
     date: requested,
     today,
     lastDate,
@@ -76,7 +78,10 @@ export async function listAvailability(slug: string, date?: string) {
         const endsAt = Date.parse(slot.endsAt);
         return !taken.some((entry) => entry.startsAt.getTime() < endsAt && entry.endsAt.getTime() > startsAt);
       });
-      return { ...resource, slots };
+      return { ...resource, slots: slots.map((slot) => ({
+        ...slot, mercadoPagoEnabled: mercadoPagoEnabled && resource.priceCents > 0
+          && Date.parse(slot.startsAt) > now.toMillis() + checkoutHoldSeconds * 1000,
+      })) };
     }),
   };
 }
@@ -85,6 +90,7 @@ type SlotResource = {
   businessId: string;
   timeZone: string;
   cashEnabled: boolean;
+  mercadoPagoEnabled: boolean;
   holdMinutes: number;
   durationMinutes: number;
   priceCents: number;
@@ -93,11 +99,11 @@ type SlotResource = {
 export async function getBookableSlot(
   input: { slug: string; resourceId: string; startsAt: string },
   transaction: Transaction,
-): Promise<Slot & { resourceId: string; businessId: string; timeZone: string; priceCents: number; holdMinutes: number; cashEnabled: boolean }> {
+): Promise<Slot & Omit<SlotResource, 'durationMinutes'> & { resourceId: string }> {
   const { slug, resourceId, startsAt } = input;
   const [resource] = await db.query<SlotResource>(
     `SELECT b.id AS "businessId", b.time_zone AS "timeZone",
-      b.cash_enabled AS "cashEnabled", b.hold_minutes AS "holdMinutes",
+      b.cash_enabled AS "cashEnabled", b.mercadopago_enabled AS "mercadoPagoEnabled", b.hold_minutes AS "holdMinutes",
       r.duration_minutes AS "durationMinutes", r.price_cents AS "priceCents"
       FROM resources r JOIN businesses b ON b.id = r.business_id
       WHERE r.id = $resourceId AND b.slug = $slug FOR SHARE OF b, r`,
@@ -131,5 +137,6 @@ export async function getBookableSlot(
     priceCents: resource.priceCents,
     holdMinutes: resource.holdMinutes,
     cashEnabled: resource.cashEnabled,
+    mercadoPagoEnabled: resource.mercadoPagoEnabled,
   };
 }

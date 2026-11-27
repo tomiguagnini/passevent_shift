@@ -33,6 +33,7 @@ type FoundBooking = {
   customerPhone: string | null;
   source: 'web' | 'manual';
   cancellationReason: string | null;
+  onlinePayment: boolean;
   date: string;
   timeZone: string;
 };
@@ -78,6 +79,7 @@ async function searchBookings(businessId: string, input: z.output<typeof searchS
           b.price_cents AS "priceCents", b.customer_name AS "customerName",
           b.customer_email AS "customerEmail", b.customer_phone AS "customerPhone",
           b.source, b.cancellation_reason AS "cancellationReason",
+          EXISTS (SELECT 1 FROM online_payments WHERE booking_id = b.id) AS "onlinePayment",
           (o.starts_at AT TIME ZONE $timeZone::text)::date::text AS date,
           $timeZone::text AS "timeZone"
       FROM bookings b

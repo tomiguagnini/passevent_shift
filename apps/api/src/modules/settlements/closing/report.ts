@@ -15,6 +15,7 @@ type ReportTotals = {
   transferredCents: string;
   cashCollectedCents: string;
   cashDueCents: string;
+  cashCommissionCents: string;
 };
 
 export async function settlementReport(businessId: string, { from, to }: Period, requestedPage: number) {
@@ -27,7 +28,8 @@ export async function settlementReport(businessId: string, { from, to }: Period,
           ($to::date + 1)::timestamp AT TIME ZONE $timeZone::text AS ends
       ), available AS (
         SELECT coalesce(sum(m.club_net_cents), 0)::text AS net,
-          coalesce(sum(m.online_service_fee_cents), 0)::text AS service
+          coalesce(sum(m.online_service_fee_cents), 0)::text AS service,
+          coalesce(sum(m.platform_fee_cents) FILTER (WHERE m.kind = 'cash_commission'), 0)::text AS cash_commission
         FROM settlement_movements m LEFT JOIN settlement_deposits d ON d.id = m.deposit_id
         WHERE m.business_id = $businessId AND ${isEligible} AND (${effectiveDate}) BETWEEN $from AND $to
       )
@@ -38,6 +40,7 @@ export async function settlementReport(businessId: string, { from, to }: Period,
           AND d.status IS DISTINCT FROM 'reconciled' AND m.occurred_at >= starts AND m.occurred_at < ends
       ), 0)::text AS "onlinePendingCents",
       available.net AS "availableCents", available.service AS "serviceFeeCents",
+      available.cash_commission AS "cashCommissionCents",
       COALESCE((
         SELECT sum(c.net_cents) FROM settlement_closings c
         WHERE c.business_id = $businessId AND c.status = 'pending_transfer' AND c.period_to BETWEEN $from AND $to
@@ -80,6 +83,7 @@ export async function settlementReport(businessId: string, { from, to }: Period,
         transferredCents: cents(amounts.transferredCents),
         cashCollectedCents: cents(amounts.cashCollectedCents),
         cashDueCents: cents(amounts.cashDueCents),
+        cashCommissionCents: cents(amounts.cashCommissionCents),
       },
       closings: rows.map(closingView), total: count, page, pageSize,
     };

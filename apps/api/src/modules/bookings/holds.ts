@@ -5,12 +5,13 @@ import { AppError } from '../../errors.js';
 import { getBookableSlot } from '../availability/service.js';
 import { bookingManagementPath } from '../booking-access/token.js';
 import { materializeResourceFixed } from '../fixed/service.js';
+import { checkoutHoldSeconds, mercadoPagoConfig } from '../mercadopago/client.js';
 import { enqueueBookingNotice } from '../notifications/outbox.js';
 import { closeExpiredHolds, isOccupancyConflict, lockResource } from '../scheduling/occupancy.js';
 import { priceOnlineBooking, readOnlineServicePolicy } from '../settlements/online-pricing.js';
 import { newBookingCode, type BookingStatus, type Customer, type PaymentStatus } from './record.js';
 
-type HoldAccess = { slug: string; bookingId: string; token: string };
+export type HoldAccess = { slug: string; bookingId: string; token: string };
 
 type StoredHold = {
   code: string;
@@ -20,6 +21,8 @@ type StoredHold = {
   endsAt: Date;
   priceCents: number;
   deadlinePassed: boolean;
+  onlineRateBps: number;
+  onlineServiceVisible: boolean;
 };
 
 function hashToken(token: string): string {
@@ -39,7 +42,11 @@ export async function createHold(input: { slug: string; resourceId: string; star
     return await db.transaction(async (transaction) => {
       await lockResource(input.resourceId, transaction);
       const slot = await getBookableSlot(input, transaction);
-      if (!slot.cashEnabled) throw cashDisabled();
+      const mercadoPagoEnabled = slot.mercadoPagoEnabled && slot.priceCents > 0
+        && Date.parse(slot.startsAt) > Date.now() + checkoutHoldSeconds * 1000 && Boolean(mercadoPagoConfig());
+      if (!slot.cashEnabled && !mercadoPagoEnabled) {
+        throw new AppError(409, 'CASH_DISABLED', 'Las reservas están temporalmente deshabilitadas. Volvé a intentar más tarde.');
+      }
       await materializeResourceFixed(slot.resourceId, slot.timeZone, transaction);
       await closeExpiredHolds(transaction, slot);
       const policy = await readOnlineServicePolicy(slot.businessId, transaction);
@@ -53,7 +60,8 @@ export async function createHold(input: { slug: string; resourceId: string; star
         ), booked AS (
           INSERT INTO bookings (id, code, access_token_hash, status, payment_status, price_cents,
               online_service_rate_bps, online_service_visible)
-          SELECT id, $code, $tokenHash, 'pending', 'awaiting_method', $priceCents, $rateBps, $visible FROM occupied
+          SELECT id, $code, $tokenHash, 'pending', 'awaiting_method', $priceCents, $rateBps, $visible
+          FROM occupied
           RETURNING id
         )
         SELECT o.expires_at AS "expiresAt" FROM occupied o JOIN booked b USING (id)
@@ -70,6 +78,7 @@ export async function createHold(input: { slug: string; resourceId: string; star
       return {
         bookingId, token, expiresAt: hold.expiresAt.toISOString(),
         startsAt: slot.startsAt, endsAt: slot.endsAt, priceCents: slot.priceCents,
+        cashEnabled: slot.cashEnabled, mercadoPagoEnabled,
         onlineQuote: priceOnlineBooking(slot.priceCents, policy).checkout,
       };
     });
@@ -81,9 +90,9 @@ export async function createHold(input: { slug: string; resourceId: string; star
   }
 }
 
-async function lockHold(access: HoldAccess, transaction: Transaction) {
-  const [business] = await db.query<{ cashEnabled: boolean }>(`
-    SELECT bu.cash_enabled AS "cashEnabled"
+export async function lockHold(access: HoldAccess, transaction: Transaction) {
+  const [business] = await db.query<{ cashEnabled: boolean; mercadoPagoEnabled: boolean }>(`
+    SELECT bu.cash_enabled AS "cashEnabled", bu.mercadopago_enabled AS "mercadoPagoEnabled"
     FROM bookings b
     JOIN occupancies o ON o.id = b.id
     JOIN resources r ON r.id = o.resource_id
@@ -102,13 +111,14 @@ async function lockHold(access: HoldAccess, transaction: Transaction) {
   });
   const [hold] = await db.query<StoredHold>(`
     SELECT b.code, b.status, b.price_cents AS "priceCents", b.payment_status AS "paymentStatus",
+        b.online_service_rate_bps AS "onlineRateBps", b.online_service_visible AS "onlineServiceVisible",
         o.starts_at AS "startsAt", o.ends_at AS "endsAt",
         COALESCE(o.expires_at <= clock_timestamp(), false) AS "deadlinePassed"
     FROM bookings b JOIN occupancies o ON o.id = b.id
     WHERE b.id = $bookingId
   `, { type: QueryTypes.SELECT, transaction, bind: { bookingId: access.bookingId } });
 
-  return { hold, cashEnabled: business.cashEnabled };
+  return { hold, ...business };
 }
 
 function confirmation(bookingId: string, hold: StoredHold) {
@@ -137,6 +147,9 @@ export async function confirmCash(access: HoldAccess, customer: Customer) {
       throw new AppError(409, 'HOLD_CANCELLED', 'El turno fue cancelado. Elegí un horario disponible.');
     }
     if (hold.status === 'expired' || hold.deadlinePassed) throw holdExpired();
+    if (hold.paymentStatus !== 'awaiting_method') {
+      throw new AppError(409, 'ONLINE_PAYMENT_STARTED', 'Ya hay un pago online iniciado para este turno.');
+    }
     if (!cashEnabled) throw cashDisabled();
 
     const [confirmed] = await db.query<{ id: string }>(`
@@ -163,7 +176,7 @@ export async function confirmCash(access: HoldAccess, customer: Customer) {
 export async function releaseHold(access: HoldAccess): Promise<void> {
   await db.transaction(async (transaction) => {
     const { hold } = await lockHold(access, transaction);
-    if (hold.status !== 'pending') return;
+    if (hold.status !== 'pending' || hold.paymentStatus !== 'awaiting_method') return;
 
     await db.query(`
       WITH closed AS (

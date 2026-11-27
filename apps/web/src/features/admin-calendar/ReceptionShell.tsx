@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { NavLink } from 'react-router'
-import { Button, Dialog, SkipToContent, Wordmark } from '../../shared/ui'
+import { Button, Dialog, SiteFooter, SkipToContent, Wordmark } from '../../shared/ui'
 
 type NavigationItem = { label: string; to: string }
 
@@ -57,6 +57,7 @@ export function ReceptionShell({ title, home, items, email, signingOut, onSignOu
           </div>
         </header>
         {children}
+        <SiteFooter />
       </div>
       {menuOpen && <Dialog title={title} className="workspace-drawer" dismissOnBackdrop
         onDismiss={() => setMenuOpen(false)}>

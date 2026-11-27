@@ -3,6 +3,7 @@ import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { AppError } from '../../errors.js';
 import { requireAdmin, requireBusinessAccess } from '../auth/access.js';
+import { startMercadoPagoPayment } from '../online-payments/service.js';
 import { getAgenda } from './agenda.js';
 import { confirmCash, createHold, releaseHold } from './holds.js';
 import { customerFields, validate } from './validation.js';
@@ -52,6 +53,12 @@ publicBookingsRouter.post('/:slug/holds/:bookingId/cash', async (request, respon
   const customer = validate(customerSchema, request.body, 'Revisá tus datos antes de confirmar.');
   const confirmed = await confirmCash(access, customer);
   response.json(confirmed);
+});
+
+publicBookingsRouter.post('/:slug/holds/:bookingId/mercadopago', async (request, response) => {
+  const access = holdAccess(request);
+  const customer = validate(customerSchema, request.body, 'Revisá tus datos antes de ir a Mercado Pago.');
+  response.json(await startMercadoPagoPayment(access, customer));
 });
 
 // Valid holders receive 204 even when the hold is already closed or confirmed.

@@ -75,7 +75,8 @@ beforeAll(async () => {
       bind: [operatorAdmin.id], transaction,
     });
     for (const club of [clubA, clubB]) {
-      await db.query('INSERT INTO businesses (id,slug,name,cash_enabled) VALUES ($1,$2,$3,true)', {
+      await db.query(`INSERT INTO businesses (id, slug, name, cash_enabled, online_service_rate_bps)
+        VALUES ($1, $2, $3, true, 0)`, {
         bind: [club.id, `club-${club.id}`, club.name], transaction,
       });
       await db.query('INSERT INTO resources (id,business_id,name,duration_minutes,price_cents) VALUES ($1,$2,$3,60,10000)', {
@@ -163,11 +164,11 @@ describe('liquidaciones por club', () => {
     const duplicate = await deposit('OTRO-LOTE', days(-2), 9_700_000, ['A']).expect(201);
     expect(duplicate.body).toMatchObject({ status: 'review', conflictingReferences: ['A'] });
 
-    const { body: report } = await reception.get(`${clubRoute(clubA.id)}/settlements`).query(period).expect(200);
+    const { body: report } = await operator.get(`${closingRoute(clubA.id)}/report`).query(period).expect(200);
     expect(report).toMatchObject({
-      frequency: 'monthly', totals: { availableCents: 9_700_000, cashCollectedCents: 3_000_000, onlinePendingCents: 0 },
+      frequency: 'monthly', totals: { availableCents: 10_000_000, cashCollectedCents: 3_000_000, onlinePendingCents: 0 },
     });
-    expect((await preview(clubB.id)).totals.netCents).toBe(4_850_000);
+    expect((await preview(clubB.id)).totals.netCents).toBe(5_000_000);
   });
 
   it('cierra una sola vez movimientos compartidos y registra una transferencia exacta e idempotente', async () => {
@@ -186,21 +187,25 @@ describe('liquidaciones por club', () => {
     expect(retry.body.id).toBe(firstClosingId);
     expect((await preview()).lines).toHaveLength(0);
 
-    const transfer = { transferredOn: days(0), amountCents: 9_700_000, reference: receiptReference };
+    const transfer = { transferredOn: days(0), amountCents: 10_000_000, reference: receiptReference };
     const path = `${ops}/closings/${firstClosingId}/transfer`;
     await operator.post(path).send({ ...transfer, transferredOn: days(1) }).expect(400);
-    const wrongAmount = await operator.post(path).send({ ...transfer, amountCents: 9_700_001 });
+    const wrongAmount = await operator.post(path).send({ ...transfer, amountCents: 10_000_001 });
     expect(wrongAmount.status).toBeGreaterThanOrEqual(400);
     const registered = await operator.post(path).send(transfer).expect(200);
     expect(registered.body.closing).toMatchObject({ status: 'transferred', transferReference: transfer.reference });
     expect((await operator.post(path).send(transfer).expect(200)).body).toEqual(registered.body);
-    const detail = await reception.get(`${clubRoute(clubA.id)}/settlements/${firstClosingId}`).expect(200);
-    expect(detail.body.lines).toEqual([expect.objectContaining({ bookingCode: bookings.a.code, netCents: 9_700_000 })]);
+    await reception.get(`${clubRoute(clubA.id)}/settlements/${firstClosingId}`).expect(404);
+    const detail = await operator.get(`${ops}/closings/${firstClosingId}`).expect(200);
+    expect(detail.body.lines).toEqual([expect.objectContaining({ bookingCode: bookings.a.code, netCents: 10_000_000 })]);
+    const balance = await reception.get(`${clubRoute(clubA.id)}/settlements`).query(period).expect(200);
+    expect(balance.body).toMatchObject({ balanceCents: 0, transferredCents: 10_000_000 });
+    expect(balance.body).not.toHaveProperty('commissionCents');
 
     const closingB = await close(clubB.id, period, (await preview(clubB.id)).previewToken).expect(201);
     await reception.get(`${clubRoute(clubA.id)}/settlements/${closingB.body.id}`).expect(404);
     await operator.post(`${ops}/closings/${closingB.body.id}/transfer`)
-      .send({ ...transfer, amountCents: 4_850_000 }).expect(409);
+      .send({ ...transfer, amountCents: 5_000_000 }).expect(409);
   });
 
   it('mantiene una devolución a compensar y exige revisar si el importe del cierre cambia', async () => {
@@ -224,22 +229,21 @@ describe('liquidaciones por club', () => {
       online(bookings.next.code, 'SIGUIENTE', bookings.next.cents, 15_000, 'passevent'),
     ).expect(201);
     await deposit('SIGUIENTE-LOTE', days(0), 1_985_000, ['SIGUIENTE']).expect(201);
-    const beforeCommission = await preview(clubA.id, todayOnly);
     await operator.post(`${ops}/movements`).send({
       kind: 'cash_commission', reference: 'COMISION-CAJA', bookingCode: bookings.cash.code,
       platformFeeCents: 100_000, occurredAt: DateTime.now().toJSDate().toISOString(),
-    }).expect(201);
-    const stale = await close(clubA.id, todayOnly, beforeCommission.previewToken).expect(409);
+    }).expect(409);
+    const stale = await close(clubA.id, todayOnly, debit.previewToken).expect(409);
     expect(stale.body.error.code).toBe('STALE_PREVIEW');
 
     const adjusted = await preview(clubA.id, todayOnly);
     expect(adjusted.totals).toMatchObject({
-      netCents: 900_000, grossOnlineCents: 2_000_000, refundsCents: 1_000_000, carryoverCents: -1_000_000,
-      providerFeesCents: 15_000, providerFeesClubCents: 0, cashFeesCents: 100_000,
+      netCents: 1_000_000, grossOnlineCents: 2_000_000, refundsCents: 1_000_000, carryoverCents: -1_000_000,
+      providerFeesCents: 15_000, providerFeesClubCents: 0, cashFeesCents: 0,
     });
     await close(clubA.id, todayOnly, adjusted.previewToken).expect(201);
     const old = await operator.get(`${ops}/closings/${firstClosingId}`).expect(200);
-    expect(old.body.closing).toMatchObject({ netCents: 9_700_000, status: 'transferred', transferReference: receiptReference });
+    expect(old.body.closing).toMatchObject({ netCents: 10_000_000, status: 'transferred', transferReference: receiptReference });
   });
 
   it('aplica una modalidad por club sin recalcular pagos ni alterar el precio en efectivo', async () => {
@@ -263,7 +267,7 @@ describe('liquidaciones por club', () => {
     const wrong = await operator.post(`${ops}/movements`).send({ ...visiblePayment, grossCents: 80_000 }).expect(409);
     expect(wrong.body.error.details).toEqual({ expectedGrossCents: 84_000 });
     expect((await operator.post(`${ops}/movements`).send(visiblePayment).expect(201)).body)
-      .toMatchObject({ grossCents: 84_000, bankNetCents: 83_000, clubNetCents: 79_000 });
+      .toMatchObject({ grossCents: 84_000, bankNetCents: 83_000, clubNetCents: 80_000 });
 
     const changed = await operator.patch(path).send({ serviceFee: internal }).expect(200);
     expect(changed.body.serviceFee).toEqual(internal);
@@ -282,33 +286,33 @@ describe('liquidaciones por club', () => {
 
     const internalPayment = online(bookings.serviceB.code, 'SERVICIO-B', 120_020, 2_000);
     expect((await operator.post(`${ops}/movements`).send(internalPayment).expect(201)).body)
-      .toMatchObject({ grossCents: 120_020, bankNetCents: 118_020, clubNetCents: 112_019 });
+      .toMatchObject({ grossCents: 120_020, bankNetCents: 118_020, clubNetCents: 114_019 });
     await deposit('LOTE-SERVICIO', days(0), 201_020, ['SERVICIO-A', 'SERVICIO-B']).expect(201);
 
     const calculated = await preview();
     expect(calculated).toMatchObject({
-      totals: { grossOnlineCents: 204_020, serviceFeeCents: 10_001, netCents: 191_019 },
+      totals: { grossOnlineCents: 204_020, serviceFeeCents: 10_001, netCents: 194_019 },
       lines: expect.arrayContaining([
         expect.objectContaining({ reference: 'SERVICIO-A', onlineServiceFeeCents: 4_000 }),
         expect.objectContaining({ reference: 'SERVICIO-B', onlineServiceFeeCents: 6_001 }),
       ]),
     });
-    const report = await reception.get(`${clubRoute(clubA.id)}/settlements`).query(period).expect(200);
+    const report = await operator.get(`${closingRoute(clubA.id)}/report`).query(period).expect(200);
     expect(report.body).toMatchObject({
-      totals: { availableCents: 191_019, serviceFeeCents: 10_001, cashCollectedCents: 3_000_000 },
+      totals: { availableCents: 194_019, serviceFeeCents: 10_001, cashCollectedCents: 3_000_000 },
     });
     await operator.patch(path).send({ serviceFee: { mode: 'visible', rateBps: 100 } }).expect(200);
     await operator.post(`${ops}/movements`).send(visiblePayment).expect(200);
     const requestId = randomUUID();
     const closed = await close(clubA.id, period, calculated.previewToken, requestId).expect(201);
-    expect(closed.body.totals).toMatchObject({ serviceFeeCents: 10_001, netCents: 191_019 });
+    expect(closed.body.totals).toMatchObject({ serviceFeeCents: 10_001, netCents: 194_019 });
     const replay = await close(clubA.id, period, calculated.previewToken, requestId).expect(201);
     expect(replay.body).toEqual(closed.body);
-    const closedPath = `${clubRoute(clubA.id)}/settlements/${closed.body.id}`;
-    expect((await reception.get(closedPath).expect(200)).body.totals.serviceFeeCents).toBe(10_001);
-    const csv = await reception.get(`${closedPath}/export`).expect('Content-Type', /csv/).expect(200);
+    const closedPath = `${ops}/closings/${closed.body.id}`;
+    expect((await operator.get(closedPath).expect(200)).body.totals.serviceFeeCents).toBe(10_001);
+    const csv = await operator.get(`${closedPath}/export`).expect('Content-Type', /csv/).expect(200);
     const [, first, second] = csv.text.trimEnd().split('\r\n');
-    expect(first).toMatch(/,10001,191019$/);
+    expect(first).toMatch(/,10001,194019$/);
     expect(second).toMatch(/,,$/);
     expect((await preview()).totals.serviceFeeCents).toBe(0);
 
@@ -336,13 +340,13 @@ describe('liquidaciones por club', () => {
         net_cents = net_cents - 500, transferred_amount_cents = transferred_amount_cents - 500
       WHERE id = $1
     `, { bind: [firstClosingId] });
-    const path = `${clubRoute(clubA.id)}/settlements/${firstClosingId}`;
-    const detail = await reception.get(path).expect(200);
+    const path = `${ops}/closings/${firstClosingId}`;
+    const detail = await operator.get(path).expect(200);
     expect(detail.body).toMatchObject({
-      closing: { netCents: 9_699_500, transferredAmountCents: 9_699_500 },
-      totals: { serviceFeeCents: 500, netCents: 9_699_500 },
+      closing: { netCents: 9_999_500, transferredAmountCents: 9_999_500 },
+      totals: { serviceFeeCents: 500, netCents: 9_999_500 },
     });
-    const csv = await reception.get(`${path}/export`).expect(200);
-    expect(csv.text.trimEnd()).toMatch(/,500,9699500$/);
+    const csv = await operator.get(`${path}/export`).expect(200);
+    expect(csv.text.trimEnd()).toMatch(/,500,9999500$/);
   });
 });

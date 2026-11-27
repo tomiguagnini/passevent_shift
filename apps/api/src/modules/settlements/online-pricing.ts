@@ -1,6 +1,7 @@
 import { QueryTypes, type Transaction } from 'sequelize';
 import { db } from '../../db.js';
 import { AppError } from '../../errors.js';
+import { amountAtRate } from './rates.js';
 
 export type OnlineServicePolicy = { rateBps: number; visible: boolean };
 
@@ -15,7 +16,7 @@ export async function readOnlineServicePolicy(businessId: string, transaction: T
 }
 
 export function priceOnlineBooking(priceCents: number, { rateBps, visible }: OnlineServicePolicy) {
-  const serviceFeeCents = Number((BigInt(priceCents) * BigInt(rateBps) + 5_000n) / 10_000n);
+  const serviceFeeCents = amountAtRate(priceCents, rateBps);
   const checkout = visible && serviceFeeCents > 0
     ? { priceCents, serviceFeeCents, totalCents: priceCents + serviceFeeCents }
     : { totalCents: priceCents };

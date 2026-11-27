@@ -3,6 +3,7 @@ import { DateTime } from 'luxon';
 import type { Transaction } from 'sequelize';
 import { db } from '../../../db.js';
 import { AppError } from '../../../errors.js';
+import { assertTransferAvailable, lockClubBalance } from '../balance.js';
 import {
   cents, closingView, lineView, settlementTimeZone, summarize, type Period, type SettlementLine,
 } from './model.js';
@@ -36,7 +37,7 @@ export async function previewSettlement(businessId: string, period: Period) {
 }
 
 export async function settlementDetail(id: string, businessId?: string, transaction?: Transaction) {
-  const row = await getClosing(id, businessId, transaction);
+  const { businessId: _businessId, ...row } = await getClosing(id, businessId, transaction);
   const lines = (await closingLines(id, transaction)).map(lineView);
   const totals = summarize(lines, row.from, BigInt(row.legacyServiceFeeCents));
   return { closing: closingView(row), totals, lines };
@@ -92,6 +93,8 @@ export async function recordTransfer(id: string, operatorId: string, request: Tr
         if (cents(closing.netCents) !== request.amountCents) {
           throw new AppError(409, 'TRANSFER_AMOUNT_MISMATCH', 'El importe debe coincidir con el neto del cierre.');
         }
+        await lockClubBalance(closing.businessId, transaction);
+        await assertTransferAvailable(closing.businessId, request.amountCents, transaction);
         await saveTransfer(id, operatorId, request, transaction);
       }
       return settlementDetail(id, undefined, transaction);

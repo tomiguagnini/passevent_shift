@@ -1,8 +1,6 @@
 import { isCalendarDate } from '../../shared/format'
 
-export type Frequency = 'daily' | 'weekly' | 'monthly'
 export type ServiceFee = { mode: 'visible' | 'internal'; rateBps: number }
-export const frequencies: Record<Frequency, string> = { daily: 'Diaria', weekly: 'Semanal', monthly: 'Mensual' }
 export interface SettlementPeriod {
   from: string
   to: string
@@ -12,19 +10,7 @@ export interface SettlementBusiness {
   id: string
   name: string
   slug: string
-  frequency: Frequency
   serviceFee: ServiceFee
-}
-
-export interface Closing extends SettlementPeriod {
-  id: string
-  status: 'pending_transfer' | 'transferred' | 'balanced'
-  netCents: number
-  closedAt: string
-  transferredOn: string | null
-  transferReference: string | null
-  transferredAmountCents?: number | null
-  transferredAt?: string | null
 }
 
 export interface PaginationData {
@@ -33,115 +19,33 @@ export interface PaginationData {
   pageSize: number
 }
 
-export interface Report extends SettlementPeriod, PaginationData {
-  frequency: Frequency
-  totals: {
-    onlinePendingCents: number
-    availableCents: number
-    serviceFeeCents: number
-    pendingTransferCents: number
-    transferredCents: number
-    cashCollectedCents: number
-    cashDueCents: number
-  }
-  closings: Closing[]
-}
-
-export type MovementKind = 'payment' | 'refund' | 'chargeback' | 'cash_commission'
-
-export const movementKinds: Record<MovementKind, string> = {
-  payment: 'Pago online',
-  refund: 'Devolución',
-  chargeback: 'Contracargo',
-  cash_commission: 'Comisión sobre efectivo',
-}
-
-export interface SettlementLine {
-  movementId: string
-  bookingCode: string
-  resourceName: string
-  startsAt: string
-  occurredAt: string
-  effectiveOn: string
-  provider: string
-  reference: string
-  kind: MovementKind
-  grossCents: number
-  providerFeeCents: number
-  providerFeeBearer: 'club' | 'passevent'
-  platformFeeCents: number
-  onlineServiceFeeCents: number
-  netCents: number
-}
-
-export interface SettlementBreakdown {
-  grossOnlineCents: number
-  refundsCents: number
-  chargebacksCents: number
-  providerFeesCents: number
-  providerFeesClubCents: number
-  platformFeesCents: number
-  cashFeesCents: number
-  serviceFeeCents: number
-  carryoverCents: number
-  netCents: number
-}
-
-export interface SettlementPreview extends SettlementPeriod {
-  previewToken: string
-  totals: SettlementBreakdown
-  lines: SettlementLine[]
-}
-
-export interface ClosingDetail {
-  closing: Closing
-  totals: SettlementBreakdown
-  lines: SettlementLine[]
-}
-
-export interface LedgerMovement {
-  id: string
-  businessId: string
-  businessName: string
-  bookingCode: string
-  provider: string
-  reference: string
-  kind: MovementKind
-  occurredAt: string
-  grossCents: number
-  bankNetCents: number
-  clubNetCents: number
-  depositId: string | null
-}
-
-export interface LedgerDeposit {
-  id: string
-  provider: string
-  reference: string
-  creditedOn: string
-  amountCents: number
-  computedCents: number
-  status: 'review' | 'reconciled'
-  missingReferences: string[]
-  conflictingReferences: string[]
-  movementReferences: string[]
-}
-
 export const operatorPath = '/operator/settlements'
+
+export interface ClubTransfer {
+  id: string
+  transferredOn: string
+  amountCents: number
+  reference: string
+}
+
+export interface BalanceReport extends SettlementPeriod, PaginationData {
+  balanceCents: number
+  onlineCollectedCents: number
+  cashCollectedCents: number
+  transferredCents: number
+  commissionCents?: number
+  refundsPending?: boolean
+  transfers: ClubTransfer[]
+}
 
 export function operatorBusinessPath(id: string) {
   return `${operatorPath}/businesses/${encodeURIComponent(id)}`
-}
-
-export function operatorClosingPath(id: string) {
-  return `${operatorPath}/closings/${encodeURIComponent(id)}`
 }
 
 export const settlementTimeZone = 'America/Argentina/Buenos_Aires'
 
 const currency = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' })
 const calendar = new Intl.DateTimeFormat('es-AR', { timeZone: 'UTC', dateStyle: 'medium' })
-const instant = new Intl.DateTimeFormat('es-AR', { timeZone: settlementTimeZone, dateStyle: 'medium', timeStyle: 'short' })
 const argentinaCalendar = new Intl.DateTimeFormat('en-CA', {
   timeZone: settlementTimeZone, year: 'numeric', month: '2-digit', day: '2-digit',
 })
@@ -157,10 +61,6 @@ export function money(cents: number | bigint) {
 
 export function financialDay(date: string) {
   return calendar.format(new Date(`${date}T00:00:00Z`))
-}
-
-export function financialInstant(date: string) {
-  return instant.format(new Date(date))
 }
 
 export function argentinaToday() {

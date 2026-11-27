@@ -1,9 +1,10 @@
 import type { Transaction } from 'sequelize';
 import { db } from '../../../db.js';
 import { AppError } from '../../../errors.js';
+import { lockClubBalance } from '../balance.js';
 import { priceOnlineBooking, readOnlineServicePolicy } from '../online-pricing.js';
 import {
-  adjustedGross, approveOnlinePayment, assignDeposit, findCashReceipt, findDeposit, findMovement, insertMovement,
+  adjustedGross, approveOnlinePayment, assignDeposit, findDeposit, findMovement, insertMovement,
   listDeposits, listMovements, lockBooking, lockDepositMovements, lockOriginalPayment, lockReference, saveDeposit,
   type DepositRow, type MovementRow, type NewMovement,
 } from './store.js';
@@ -35,8 +36,7 @@ function sameMovement(row: MovementRow, input: MovementInput): boolean {
     return false;
   }
   if (input.kind === 'cash_commission') return row.bookingCode === input.bookingCode;
-  if (Number(row.grossCents) !== input.grossCents || Number(row.providerFeeCents) !== input.providerFeeCents
-      || row.providerFeeBearer !== input.providerFeeBearer) return false;
+  if (Number(row.grossCents) !== input.grossCents || Number(row.providerFeeCents) !== input.providerFeeCents) return false;
   return input.kind === 'payment' ? row.bookingCode === input.bookingCode : row.originalReference === input.originalReference;
 }
 
@@ -46,28 +46,20 @@ async function prepareMovement(input: MovementInput, transaction: Transaction): 
     originalMovementId: null, cashReceiptId: null,
   };
   if (input.kind === 'cash_commission') {
-    const booking = await lockBooking(input.bookingCode, transaction);
-    if (!booking) throw new AppError(404, 'BOOKING_NOT_FOUND', 'No encontramos la reserva con ese código.');
-    const receipt = await findCashReceipt(booking.id, transaction);
-    if (!receipt) throw new AppError(409, 'CASH_RECEIPT_NOT_FOUND', 'La reserva todavía no tiene un cobro en efectivo registrado.');
-    if (receipt.commissioned) throw new AppError(409, 'CASH_COMMISSION_EXISTS', 'Ese cobro en efectivo ya tiene una comisión registrada.');
-    return {
-      ...common, bookingId: booking.id, businessId: booking.businessId, cashReceiptId: receipt.id, provider: cashProvider,
-      grossCents: 0, providerFeeCents: 0, providerFeeBearer: 'passevent', onlineServiceFeeCents: 0,
-      bankNetCents: 0, clubNetCents: -input.platformFeeCents,
-    };
+    throw new AppError(409, 'CASH_COMMISSION_DISABLED', 'PassEvent no cobra comisión por los pagos en efectivo.');
   }
 
-  const { provider, grossCents, providerFeeCents, providerFeeBearer, platformFeeCents } = input;
+  const { provider, grossCents, providerFeeCents, platformFeeCents } = input;
   const signedGross = BigInt(grossCents) * (input.kind === 'payment' ? 1n : -1n);
   const bankNetCents = toCents(signedGross - BigInt(providerFeeCents));
-  const clubProviderFee = providerFeeBearer === 'club' ? BigInt(providerFeeCents) : 0n;
-  const clubNetBeforeService = signedGross - clubProviderFee - BigInt(platformFeeCents);
-  const online = { ...common, provider, grossCents, providerFeeCents, providerFeeBearer, bankNetCents };
+  const clubNetBeforeService = signedGross - BigInt(platformFeeCents);
+  const online = { ...common, provider, grossCents, providerFeeCents, providerFeeBearer: 'passevent' as const, bankNetCents };
   if (input.kind === 'payment') {
     const booking = await lockBooking(input.bookingCode, transaction);
     if (!booking) throw new AppError(404, 'BOOKING_NOT_FOUND', 'No encontramos la reserva con ese código.');
-    if (booking.status !== 'confirmed' || booking.paymentStatus !== 'cash_due') {
+    const verifiedPayment = provider === booking.paymentProvider && input.reference === booking.paymentReference
+      && ['online_paid', 'online_refunded'].includes(booking.paymentStatus);
+    if (!verifiedPayment && (booking.status !== 'confirmed' || booking.paymentStatus !== 'cash_due')) {
       throw new AppError(409, 'BOOKING_NOT_PAYABLE', 'La reserva debe estar confirmada y con el cobro pendiente.');
     }
     const policy = booking.onlineRateBps === null
@@ -116,6 +108,7 @@ export async function recordSettlementMovement(operatorId: string, input: Moveme
     }
 
     const draft = await prepareMovement(input, transaction);
+    await lockClubBalance(draft.businessId, transaction);
     const movement = await insertMovement(operatorId, draft, transaction);
     if (draft.kind === 'payment') await approveOnlinePayment(draft.bookingId, transaction);
     return { movement: movementDto(movement), created: true };

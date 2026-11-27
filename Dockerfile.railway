@@ -1,0 +1,24 @@
+FROM node:24-bookworm-slim AS manifests
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY apps/api/package.json apps/api/package.json
+COPY apps/web/package.json apps/web/package.json
+
+FROM manifests AS build
+RUN npm ci --include=dev --workspace @passevent/api
+COPY apps/api/tsconfig*.json apps/api/
+COPY apps/api/src apps/api/src
+RUN npm run build --workspace @passevent/api
+
+FROM manifests AS runtime-dependencies
+RUN npm ci --omit=dev --workspace @passevent/api
+
+FROM node:24-bookworm-slim
+WORKDIR /app
+ENV NODE_ENV=production HOST=0.0.0.0
+COPY --from=runtime-dependencies /app/node_modules ./node_modules
+COPY apps/api/package.json ./apps/api/
+COPY apps/api/db/migrations ./apps/api/db/migrations
+COPY --from=build /app/apps/api/dist ./apps/api/dist
+USER node
+CMD ["node", "apps/api/dist/server.js", "--api-only"]

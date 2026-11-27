@@ -7,6 +7,7 @@ import { bookingLabels, BookingStatusBadge, paymentLabels, PaymentStatusBadge } 
 import { formatDay, formatHour } from '../../shared/format'
 import { Button, Field, Notice, SelectField } from '../../shared/ui'
 import { BookingNotices } from './BookingNotices'
+import { OnlinePaymentDialog } from './OnlinePaymentDialog'
 
 interface SearchCriteria {
   query: string
@@ -32,6 +33,7 @@ export function BookingSearch({ businessId, onSessionExpired }: {
   const [completed, setCompleted] = useState<{ criteria: SearchCriteria; result: SearchBookingsResult }>()
   const [resources, setResources] = useState<SettingsData['resources']>()
   const [selected, setSelected] = useState<SearchBooking>()
+  const [paymentBooking, setPaymentBooking] = useState<SearchBooking>()
   const [revision, setRevision] = useState(0)
   const [resourcesRevision, setResourcesRevision] = useState(0)
   const [error, setError] = useState('')
@@ -187,7 +189,8 @@ export function BookingSearch({ businessId, onSessionExpired }: {
         {result && result.bookings.length > 0 && (
           <ul className="search-bookings" aria-label="Reservas">
             {result.bookings.map((booking) => <SearchResult key={booking.bookingId} booking={booking}
-              businessId={businessId} onNotices={() => setSelected(booking)} />)}
+              businessId={businessId} onNotices={() => setSelected(booking)}
+              onPayment={() => setPaymentBooking(booking)} />)}
           </ul>
         )}
         {result && pages > 1 && (
@@ -202,14 +205,18 @@ export function BookingSearch({ businessId, onSessionExpired }: {
       </section>
       {selected && <BookingNotices businessId={businessId} booking={selected} timeZone={selected.timeZone}
         onClose={() => setSelected(undefined)} onSessionExpired={onSessionExpired} />}
+      {paymentBooking && <OnlinePaymentDialog businessId={businessId} booking={paymentBooking}
+        onClose={() => setPaymentBooking(undefined)} onSessionExpired={onSessionExpired}
+        onChanged={() => setRevision((value) => value + 1)} />}
     </div>
   )
 }
 
-function SearchResult({ booking, businessId, onNotices }: {
+function SearchResult({ booking, businessId, onNotices, onPayment }: {
   booking: SearchBooking
   businessId: string
   onNotices: () => void
+  onPayment: () => void
 }) {
   const agendaQuery = new URLSearchParams({ club: businessId, fecha: booking.date })
   const label = booking.customerName || booking.code || booking.resourceName
@@ -233,8 +240,10 @@ function SearchResult({ booking, businessId, onNotices }: {
         <PaymentStatusBadge booking={booking.bookingStatus} payment={booking.paymentStatus} />
       </div>
       <div className="search-booking-actions">
+        {booking.onlinePayment && <Button variant="secondary" aria-label={`Ver pago online de ${label}`}
+          onClick={onPayment}>Ver pago online</Button>}
         <Button variant="plain" aria-label={`Ver avisos de ${label}`} onClick={onNotices}>Ver avisos</Button>
-        <Link className="button button-secondary" to={`/recepcion?${agendaQuery}`}>Ir a la agenda</Link>
+        <Link className="button button-secondary" to={`/recepcion/agenda?${agendaQuery}`}>Ir a la agenda</Link>
       </div>
     </li>
   )

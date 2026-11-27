@@ -6,6 +6,12 @@ import type { BookingStatus, PaymentStatus } from './record.js';
 
 type Operation = { businessId: string; id: string; adminId: string };
 type Receipt = { id: string; amountCents: number; collectedAt: Date };
+type CashBooking = {
+  status: BookingStatus;
+  paymentStatus: PaymentStatus;
+  priceCents: number;
+  onlinePayment: boolean;
+};
 
 async function lockBooking(input: Operation, transaction: Transaction) {
   const [occupancy] = await db.query<{ id: string }>(`
@@ -19,8 +25,9 @@ async function lockBooking(input: Operation, transaction: Transaction) {
   if (!occupancy) throw new AppError(404, 'BOOKING_NOT_FOUND', 'No encontramos la reserva en este club.');
 
   // Read the booking after obtaining the same occupancy lock used by web and the expiration task.
-  const [booking] = await db.query<{ status: BookingStatus; paymentStatus: PaymentStatus; priceCents: number }>(`
-    SELECT status, payment_status AS "paymentStatus", price_cents AS "priceCents"
+  const [booking] = await db.query<CashBooking>(`
+    SELECT status, payment_status AS "paymentStatus", price_cents AS "priceCents",
+      EXISTS (SELECT 1 FROM online_payments WHERE booking_id = $id) AS "onlinePayment"
     FROM bookings WHERE id = $id
   `, { type: QueryTypes.SELECT, transaction, bind: { id: input.id } });
   if (!booking) throw new AppError(404, 'BOOKING_NOT_FOUND', 'No encontramos la reserva en este club.');
@@ -68,6 +75,9 @@ export async function cancelBooking(input: Operation, reason?: string) {
     const booking = await lockBooking(input, transaction);
     if (booking.status === 'cancelled') return { id, bookingStatus: 'cancelled' };
     if (booking.status === 'expired') throw new AppError(410, 'BOOKING_EXPIRED', 'La retención ya venció.');
+    if (booking.onlinePayment) {
+      throw new AppError(409, 'ONLINE_PAYMENT_REQUIRED', 'Abrí el pago online en Buscar reservas para gestionar este turno.');
+    }
 
     const [cancelled] = await db.query<{ id: string }>(`
       WITH released AS (

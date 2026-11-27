@@ -67,6 +67,8 @@ type LockedBooking = {
   priceCents: number;
   onlineRateBps: number | null;
   onlineServiceVisible: boolean;
+  paymentReference: string | null;
+  paymentProvider: string | null;
 };
 
 type OriginalPayment = {
@@ -109,15 +111,17 @@ export async function lockBooking(code: string, transaction: Transaction) {
   // Inspect payment state after the same occupancy lock used by reception.
   const [booking] = await db.query<LockedBooking>(`
     SELECT b.id, r.business_id AS "businessId", b.status, b.payment_status AS "paymentStatus", b.price_cents AS "priceCents",
-        b.online_service_rate_bps AS "onlineRateBps", b.online_service_visible AS "onlineServiceVisible"
+        b.online_service_rate_bps AS "onlineRateBps", b.online_service_visible AS "onlineServiceVisible",
+        p.payment_id AS "paymentReference", p.provider AS "paymentProvider"
     FROM bookings b JOIN occupancies o ON o.id = b.id JOIN resources r ON r.id = o.resource_id
+    LEFT JOIN online_payments p ON p.booking_id = b.id
     WHERE b.id = $id
   `, { bind: { id: occupancy.id }, type: QueryTypes.SELECT, transaction });
   return booking;
 }
 
 export async function approveOnlinePayment(bookingId: string, transaction: Transaction): Promise<void> {
-  await db.query("UPDATE bookings SET payment_status = 'online_paid' WHERE id = $bookingId", {
+  await db.query("UPDATE bookings SET payment_status = 'online_paid' WHERE id = $bookingId AND payment_status = 'cash_due'", {
     bind: { bookingId }, transaction,
   });
 }
@@ -139,15 +143,7 @@ export async function adjustedGross(originalMovementId: string, transaction: Tra
   return BigInt(row.total);
 }
 
-export async function findCashReceipt(bookingId: string, transaction: Transaction) {
-  const [receipt] = await db.query<{ id: string; commissioned: boolean }>(`
-    SELECT r.id, EXISTS (SELECT 1 FROM settlement_movements m WHERE m.cash_receipt_id = r.id) AS commissioned
-    FROM cash_receipts r WHERE r.booking_id = $bookingId
-  `, { bind: { bookingId }, type: QueryTypes.SELECT, transaction });
-  return receipt;
-}
-
-export async function insertMovement(operatorId: string, movement: NewMovement, transaction: Transaction): Promise<MovementRow> {
+export async function insertMovement(adminId: string, movement: NewMovement, transaction: Transaction): Promise<MovementRow> {
   await db.query(`
     INSERT INTO settlement_movements (
       business_id, booking_id, provider, reference, kind, original_movement_id, cash_receipt_id, occurred_at,
@@ -156,9 +152,9 @@ export async function insertMovement(operatorId: string, movement: NewMovement, 
     ) VALUES (
       $businessId, $bookingId, $provider, $reference, $kind, $originalMovementId, $cashReceiptId, $occurredAt,
       $grossCents, $providerFeeCents, $providerFeeBearer, $platformFeeCents,
-      $onlineServiceFeeCents, $bankNetCents, $clubNetCents, $operatorId
+      $onlineServiceFeeCents, $bankNetCents, $clubNetCents, $adminId
     )
-  `, { bind: { ...movement, operatorId }, transaction });
+  `, { bind: { ...movement, adminId }, transaction });
   return findMovement(movement.provider, movement.reference, transaction);
 }
 

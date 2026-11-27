@@ -3,19 +3,21 @@ version: alpha
 name: "PassEvent Shift"
 description: "Reservas y agenda con el lenguaje visual de la señalética de un club."
 colors:
-  primary: "#273b90"
-  primary-hover: "#1c2d73"
-  header: "#18264f"
-  background: "#f5f6fa"
+  primary: "#e11d48"
+  primary-hover: "#be123c"
+  header: "#09090b"
+  background: "#fafafa"
   surface: "#ffffff"
-  ink: "#171e32"
-  muted: "#505b74"
-  line: "#cbd1e1"
-  soft: "#e9edf9"
-  accent: "#f8d56b"
+  ink: "#18181b"
+  muted: "#52525b"
+  line: "#d4d4d8"
+  control-line: "#71717a"
+  dark-line: "#3f3f46"
+  soft: "#fff1f2"
+  accent: "#fb7185"
   success: "#21624a"
   success-surface: "#e9f5ee"
-  danger: "#a0203b"
+  danger: "#9f1239"
   danger-surface: "#fcecef"
   warning: "#6a4b00"
   warning-surface: "#fcf1cc"
@@ -40,11 +42,13 @@ components:
 
 # PassEvent Shift
 
-La interfaz toma la tipografía condensada, los campos alineados y las marcas de color de la cartelera de horarios de un club. Las horas son el elemento de mayor contraste dentro de la grilla. Las tarjetas de cada cancha comparten una banda de cabecera y casilleros alineados. El celeste índigo agrupa información, el amarillo marca la fecha elegida y el blanco deja espacio para operar.
+La interfaz combina la tipografía condensada y los botones de esquinas cortas de la cartelera de un club con el logo original y la paleta zinc y rosa de PassEvent. El inicio usa un degradado difuminado en negro y rosa oscuro. El directorio usa un fondo zinc oscuro. Las grillas operativas usan superficies claras, cabeceras negras y rosa para marcar la fecha elegida. Las horas tienen el mayor contraste dentro de la grilla.
 
 ## Uso y lenguaje
 
 El jugador elige una cancha desde el celular. Recepción lee la agenda y cambia horarios desde una pantalla de trabajo. La interfaz usa español rioplatense, pesos argentinos y la fecha y hora del club. El alcance y el mercado provienen del plan de desarrollo de PassEvent Shift.
+
+El inicio ofrece acceso a Clubes y Recepción y enlaza al registro para quien quiere ofrecer turnos. Tras el registro, Canchas y horarios indica el paso pendiente para publicar el club y ofrece su enlace público al guardar los primeros horarios. Configuración reúne el perfil público y los ajustes de cobro, contacto y cancelación.
 
 ## Tipografía y composición
 
@@ -52,15 +56,23 @@ Barlow Condensed da jerarquía a títulos, horas y códigos. Work Sans se usa en
 
 ## Controles
 
-Los botones primarios usan índigo sólido. Las acciones secundarias usan borde o fondo transparente. Las superficies interactivas tienen contraste de foco, área táctil de al menos 44 px y estados visibles de selección, espera y deshabilitado. Los campos preservan el valor al fallar. Los mensajes se ubican junto a la operación. Los errores críticos quedan en texto visible. El movimiento se limita a transiciones breves y se suprime si el sistema pide reducirlo.
+Los botones primarios usan rosa sólido. Las acciones secundarias usan borde o fondo transparente. Las superficies interactivas tienen contraste de foco, área táctil de al menos 44 px y estados visibles de selección, espera y deshabilitado. Los campos preservan el valor al fallar. Los mensajes se ubican junto a la operación. Los errores críticos quedan en texto visible. El movimiento se limita a transiciones breves y se suprime si el sistema pide reducirlo.
+
+El control Mostrar u Ocultar contraseña va dentro del campo y tiene 32 px de alto para caber sin tapar el texto ingresado.
+
+La tarjeta de perfil muestra la foto elegida antes de guardar. La ficha pública coloca la foto y la descripción cerca del nombre del club.
+
+El pie de página reúne el contacto de PassEvent y los enlaces legales en todas las vistas. La grilla se apila en pantallas angostas y las páginas legales usan una columna de lectura con títulos de sección.
+
+El Inicio de recepción reutiliza la presentación de la ficha pública y muestra al lado el enlace para abrir o compartir las reservas. En un celular, las dos tarjetas se apilan.
 
 Las confirmaciones de cancelación y liberación usan el tono de peligro. El resto de la agenda permanece detrás del diálogo hasta aceptar o volver. Una vista previa muestra el horario y el alcance del cambio. Los conflictos identifican la fecha y la ocupación que requiere atención.
 
 El turno del jugador conserva el código destacado de la confirmación y agrupa fecha, horario y cancha en la misma tarjeta. La búsqueda de recepción mantiene un orden por reserva y apila los datos y las acciones cuando falta ancho.
 
-Liquidaciones agrupa los saldos por origen. La caja del club usa un fondo neutro y los pagos online usan el fondo índigo suave. Los importes tabulares muestran centavos y los estados identifican qué parte del circuito falta completar.
+Liquidaciones destaca el saldo actual en una tarjeta rosa suave encima del filtro por período. La recaudación online y los giros usan cifras tabulares. El efectivo se indica aparte en la vista del club. La cuenta de operador tiene el detalle de comisión y el control para registrar giros.
 
-Los paneles autenticados usan un lateral índigo con la cuenta y las secciones que le corresponden. La sección activa lleva una marca amarilla y un fondo visible. En pantallas estrechas, un botón en la cabecera abre el menú lateral y deja todo el ancho libre para el contenido.
+Los paneles autenticados usan un lateral zinc con la cuenta y las secciones que le corresponden. La sección activa lleva una marca rosa y un fondo visible. En pantallas estrechas, un botón en la cabecera abre el menú lateral y deja todo el ancho libre para el contenido.
 
 ## Tokens
 
