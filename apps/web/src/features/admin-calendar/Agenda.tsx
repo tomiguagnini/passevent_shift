@@ -133,14 +133,17 @@ export function Agenda({ businessId, onSessionExpired }: {
 
       {error && <Notice tone="error">{error}</Notice>}
       {message && <Notice tone="success">{message}</Notice>}
+      {matchingAgenda?.bookingClosed && <Notice tone="warning">
+        Club clausurado por PassEvent. Podés gestionar los turnos existentes desde la agenda.
+      </Notice>}
       {!matchingAgenda && loading && <div className="loading-panel"><Notice>Cargando agenda…</Notice></div>}
       {matchingAgenda && (
         <div className="agenda-operations">
-          <Button disabled={!matchingAgenda.resources.length}
+          <Button disabled={matchingAgenda.bookingClosed || !matchingAgenda.resources.length}
             onClick={() => open({ mode: 'schedule', action: { kind: 'manual' } })}>Cargar reserva</Button>
           <Button variant="secondary" disabled={!matchingAgenda.resources.length}
             onClick={() => open({ mode: 'schedule', action: { kind: 'block' } })}>Bloquear horario</Button>
-          <Button variant="secondary" disabled={!matchingAgenda.resources.length}
+          <Button variant="secondary" disabled={matchingAgenda.bookingClosed || !matchingAgenda.resources.length}
             onClick={() => open({ mode: 'schedule', action: { kind: 'fixed' } })}>Crear turno fijo</Button>
           {!matchingAgenda.resources.length && <p className="muted">Agregá una cancha en Configuración para cargar horarios.</p>}
         </div>
@@ -250,7 +253,7 @@ function OccupationRow({ occupation, agenda, onAction }: {
       <td>
         <div className="agenda-row-actions">
           {canChange && <>
-            <Button variant="secondary" aria-label={`Editar ${occupation.title}`}
+            <Button variant="secondary" aria-label={`Editar ${occupation.title}`} disabled={agenda.bookingClosed}
               onClick={() => onAction({ mode: 'schedule', action: { kind: 'change', action: 'edit', occupation } })}>Editar</Button>
             <Button variant="plain" aria-label={`Liberar turno fijo ${occupation.title}`}
               onClick={() => onAction({ mode: 'schedule', action: { kind: 'change', action: 'release', occupation } })}>Liberar</Button>

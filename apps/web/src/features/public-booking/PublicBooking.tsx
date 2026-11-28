@@ -31,6 +31,7 @@ function BookingPage({ slug }: { slug: string }) {
   const [availability, setAvailability] = useState<Availability>()
   const [loadError, setLoadError] = useState('')
   const [loading, setLoading] = useState(true)
+  const [paused, setPaused] = useState(false)
   const [refresh, setRefresh] = useState(0)
   const [selection, setSelection] = useState<Selection>()
   const [hold, setHold] = useState<Hold>()
@@ -43,17 +44,24 @@ function BookingPage({ slug }: { slug: string }) {
   const [now, setNow] = useState(Date.now)
   const summaryTitle = useRef<HTMLHeadingElement>(null)
   const daysTitle = useRef<HTMLHeadingElement>(null)
+  const pausedTitle = useRef<HTMLHeadingElement>(null)
 
-  useTitle(availability?.business.name || 'Reservar cancha')
+  useTitle(paused && !confirmed ? 'Reservas no disponibles' : availability?.business.name || 'Reservar cancha')
 
   useEffect(() => {
     const request = new AbortController()
     setLoadError('')
     setLoading(true)
     api<Availability>(withDate(`${path}/availability`, date), { signal: request.signal })
-      .then(setAvailability)
+      .then((result) => {
+        if (request.signal.aborted) return
+        setAvailability(result)
+        setPaused(false)
+      })
       .catch((error: unknown) => {
-        if (!request.signal.aborted) setLoadError(errorMessage(error))
+        if (request.signal.aborted) return
+        if (error instanceof ApiError && error.code === 'CLUB_BOOKINGS_PAUSED') setPaused(true)
+        else setLoadError(errorMessage(error))
       })
       .finally(() => {
         if (!request.signal.aborted) setLoading(false)
@@ -70,6 +78,10 @@ function BookingPage({ slug }: { slug: string }) {
   useEffect(() => {
     if (hold || confirmed) summaryTitle.current?.focus()
   }, [hold, confirmed])
+
+  useEffect(() => {
+    if (paused && !confirmed && availability) pausedTitle.current?.focus()
+  }, [paused, confirmed, availability])
 
   const timeZone = availability?.business.timeZone ?? 'America/Argentina/Buenos_Aires'
   const whatsapp = whatsappLink(availability?.business.whatsapp)
@@ -89,12 +101,13 @@ function BookingPage({ slug }: { slug: string }) {
         body: { resourceId: choice.resourceId, startsAt: choice.slot.startsAt },
       })
       setNow(Date.now())
-      setMethod(result.cashEnabled ? 'cash' : 'mercadopago')
+      setMethod(result.mercadoPagoEnabled ? 'mercadopago' : 'cash')
       setHold(result)
     } catch (error) {
       setSelection(undefined)
       setBookingError(errorMessage(error))
-      if (error instanceof ApiError && error.status === 409) setRefresh((value) => value + 1)
+      if (error instanceof ApiError && error.code === 'CLUB_BOOKINGS_PAUSED') setPaused(true)
+      else if (error instanceof ApiError && error.status === 409) setRefresh((value) => value + 1)
       summaryTitle.current?.focus()
     } finally {
       setAction(undefined)
@@ -150,7 +163,11 @@ function BookingPage({ slug }: { slug: string }) {
         setFieldErrors(error.fieldErrors)
         focusFirstError(form, error.fieldErrors)
       }
-      if (error instanceof ApiError && (error.code === 'HOLD_EXPIRED' || error.code === 'HOLD_CANCELLED')) {
+      if (error instanceof ApiError && error.code === 'CLUB_BOOKINGS_PAUSED') {
+        setPaused(true)
+        setHold(undefined)
+        setSelection(undefined)
+      } else if (error instanceof ApiError && (error.code === 'HOLD_EXPIRED' || error.code === 'HOLD_CANCELLED')) {
         setHold(undefined)
         setSelection(undefined)
         setRefresh((value) => value + 1)
@@ -205,6 +222,22 @@ function BookingPage({ slug }: { slug: string }) {
   const business = availability?.business
   const reservation = confirmed ?? hold
   const summarySlot = reservation ?? selection?.slot
+
+  if (paused && !confirmed) return (
+    <PageShell>
+      <main className="page narrow" id="contenido" tabIndex={-1}>
+        <section className="panel form-stack" aria-labelledby="reservas-en-pausa">
+          <h1 id="reservas-en-pausa" ref={pausedTitle} tabIndex={-1}>Reservas no disponibles</h1>
+          <p>Este club no está recibiendo reservas en este momento.</p>
+          {loadError && <Notice tone="error">{loadError}</Notice>}
+          <div className="inline-actions">
+            <Link className="button button-primary" to="/clubes">Ver clubes</Link>
+            <Button variant="secondary" busy={loading} onClick={() => setRefresh((value) => value + 1)}>Reintentar</Button>
+          </div>
+        </section>
+      </main>
+    </PageShell>
+  )
 
   return (
     <PageShell>
@@ -316,12 +349,12 @@ function BookingPage({ slug }: { slug: string }) {
                     {hold.cashEnabled && hold.mercadoPagoEnabled && <fieldset className="booking-payment-methods" disabled={Boolean(action)}>
                       <legend>Forma de pago</legend>
                       <label className="checkbox-field">
-                        <input type="radio" name="payment-method" checked={method === 'cash'}
-                          onChange={() => setMethod('cash')} /> Efectivo en cancha
-                      </label>
-                      <label className="checkbox-field">
                         <input type="radio" name="payment-method" checked={method === 'mercadopago'}
                           onChange={() => setMethod('mercadopago')} /> Online con Mercado Pago
+                      </label>
+                      <label className="checkbox-field">
+                        <input type="radio" name="payment-method" checked={method === 'cash'}
+                          onChange={() => setMethod('cash')} /> Efectivo en cancha
                       </label>
                     </fieldset>}
                     {method === 'mercadopago' ? <>

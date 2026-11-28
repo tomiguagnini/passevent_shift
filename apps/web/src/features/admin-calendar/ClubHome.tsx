@@ -59,7 +59,7 @@ export function ClubHome({ businessId, slug, settingsTo, onSessionExpired }: {
               <Notice tone="error">{failure}</Notice>
               <Button variant="secondary" onClick={() => setRevision((value) => value + 1)}>Reintentar</Button>
             </>
-          ) : business ? <ClubPublicIntro business={business} heading="h3" />
+          ) : business ? <ClubPublicIntro business={business} variant="reception-preview" />
             : <p className="muted" role="status">Cargando la ficha del club…</p>}
         </div>
         <Link className="button button-plain" to={settingsTo}>Editar perfil</Link>

@@ -8,6 +8,7 @@ import { Button, Dialog, Field, focusFirstError, Notice, SelectField } from '../
 import { scheduleDraft, WeeklySchedule, weeklyRules } from './WeeklySchedule'
 import type { DraftRule } from './WeeklySchedule'
 import { ClubProfile } from './ClubProfile'
+import { ClubBookingControls } from './ClubBookingControls'
 
 interface ClubDraft {
   cashEnabled: boolean
@@ -28,7 +29,8 @@ interface ResourceDraft {
 }
 
 function isListed(data: SettingsData, resources = data.resources) {
-  const { cashEnabled, mercadoPagoEnabled } = data.business
+  const { cashEnabled, mercadoPagoEnabled, bookingStatus } = data.business
+  if (bookingStatus.closed || bookingStatus.clubPaused || bookingStatus.operatorPaused) return false
   return resources.some(({ durationMinutes, rules, priceCents }) =>
     (cashEnabled || (mercadoPagoEnabled && data.mercadoPagoConfigured && priceCents > 0))
       && rules.some(({ startMinute, endMinute }) => endMinute - startMinute >= durationMinutes))
@@ -273,14 +275,18 @@ export function ClubSettings({ businessId, section, onSessionExpired, onNameChan
   if (!data || !draft) return <Notice>{section === 'courts' ? 'Cargando canchas…' : 'Cargando configuración…'}</Notice>
   const firstCourt = data.resources.length === 0
   const listed = isListed(data)
+  const { bookingStatus } = data.business
+  const inactive = bookingStatus.closed || bookingStatus.clubPaused || bookingStatus.operatorPaused
 
   return (
     <>
       {section === 'courts' && <section className="panel club-publication" aria-labelledby="publicacion-titulo">
         <div>
-          <h2 id="publicacion-titulo">{listed ? 'Tu club está publicado' : firstCourt ? 'Cargá tu primera cancha' : 'Publicá tus horarios'}</h2>
+          <h2 id="publicacion-titulo">{inactive ? (bookingStatus.closed ? 'Club clausurado' : 'Reservas públicas en pausa')
+            : listed ? 'Tu club está publicado' : firstCourt ? 'Cargá tu primera cancha' : 'Publicá tus horarios'}</h2>
           <p className="muted">{listed
             ? 'Tu club aparece en el listado. Los jugadores pueden elegir un horario y reservar.'
+            : inactive ? 'El estado de las reservas públicas se muestra en Configuración.'
             : 'Habilitá una forma de pago y guardá al menos un horario semanal reservable para aparecer en el listado.'}</p>
         </div>
         {listed ? <Link className="button button-secondary" to={`/club/${encodeURIComponent(data.business.slug)}`}>
@@ -290,7 +296,12 @@ export function ClubSettings({ businessId, section, onSessionExpired, onNameChan
         )}
       </section>}
       {section === 'settings' && (
-        <div className="club-settings-layout">
+        <div className="form-stack">
+          <ClubBookingControls businessId={businessId} name={data.business.name} status={bookingStatus} disabled={saving}
+            onSessionExpired={onSessionExpired} onSaved={(status) => setData((current) => current && {
+              ...current, business: { ...current.business, bookingStatus: status },
+            })} />
+          <div className="club-settings-layout">
           <ClubProfile business={data.business} disabled={Boolean(busy)} onPending={setProfilePending}
             onSaved={saveProfileResult} onSessionExpired={onSessionExpired} />
           <section className="panel club-settings-panel" aria-labelledby="config-club-titulo">
@@ -351,6 +362,7 @@ export function ClubSettings({ businessId, section, onSessionExpired, onNameChan
             <Button type="submit" busy={busy === 'club'} disabled={saving || !clubDirty}>Guardar ajustes</Button>
           </form>
           </section>
+          </div>
         </div>
       )}
 

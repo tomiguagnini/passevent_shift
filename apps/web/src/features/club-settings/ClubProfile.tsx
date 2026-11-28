@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { adminPath, api, ApiError, clubPhotoUrl, errorMessage } from '../../shared/api'
 import type { Business, BusinessProfile, FieldErrors } from '../../shared/api'
+import { ClubAvatar } from '../../shared/ClubAvatar'
 import { Button, Field, focusFirstError, Notice } from '../../shared/ui'
 
 const photoTypes = ['image/jpeg', 'image/png', 'image/webp']
@@ -49,7 +50,6 @@ export function ClubProfile({ business, disabled, onPending, onSaved, onSessionE
   const busy = preparing || saving
   const dirty = name.trim() !== business.name || description.trim() !== (business.description ?? '') || photo !== undefined
   const preview = photo === undefined ? clubPhotoUrl(business) : photo?.preview
-  const initials = (name.trim() || business.name).split(/\s+/).slice(0, 2).map((part) => Array.from(part)[0]).join('')
 
   useEffect(() => { onPending({ dirty, busy }) }, [dirty, busy, onPending])
 
@@ -125,9 +125,7 @@ export function ClubProfile({ business, disabled, onPending, onSaved, onSessionE
         {notice && <Notice tone="success">{notice}</Notice>}
         <fieldset className="form-stack" disabled={disabled || busy}>
           <div className="club-profile-photo">
-            <div className="club-profile-avatar" aria-hidden="true">
-              {preview ? <img src={preview} alt="" /> : initials}
-            </div>
+            <ClubAvatar name={name.trim() || business.name} photo={preview} />
             <div className="club-profile-photo-controls">
               <p className="club-profile-photo-label">Foto del club <span className="muted">(opcional)</span></p>
               <p id="club-photo-hint" className="muted">JPG, PNG o WebP de hasta 10 MB.</p>

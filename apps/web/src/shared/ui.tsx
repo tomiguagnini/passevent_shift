@@ -18,18 +18,24 @@ function scrollToPageStart(event: MouseEvent<HTMLAnchorElement>) {
   })
 }
 
+function SiteWordmark() {
+  return (
+    <Link to="/" onClick={scrollToPageStart} className="wordmark" aria-label="Shift PassEvent">
+      <span>Shift</span>
+      <img src={`${import.meta.env.BASE_URL}passevent.svg`} alt="" width={1161} height={130} />
+    </Link>
+  )
+}
+
 export function SiteHeader({ menu }: { menu?: ReactNode }) {
   return (
     <header className="site-header">
       <div className="site-header-inner">
-        <Link to="/" onClick={scrollToPageStart} className="wordmark" aria-label="Shift PassEvent">
-          <span>Shift</span>
-          <img src={`${import.meta.env.BASE_URL}passevent.svg`} alt="" width={1161} height={130} />
-        </Link>
+        {menu}
+        <SiteWordmark />
         <nav className="site-navigation" aria-label="Navegación principal">
           <NavLink className="header-link" to="/" end onClick={scrollToPageStart}>Inicio</NavLink>
           <NavLink className="header-link" to="/clubes" onClick={scrollToPageStart}>Clubes</NavLink>
-          {menu}
         </nav>
       </div>
     </header>
@@ -50,12 +56,14 @@ export function SiteFooter() {
   return (
     <footer className="site-footer">
       <div className="site-footer-inner">
-        <div className="site-footer-contact">
-          <strong>Atención al cliente</strong>
+        <div className="site-footer-brand"><SiteWordmark /></div>
+        <section className="site-footer-group" aria-labelledby="site-footer-contact">
+          <h2 id="site-footer-contact">Atención al cliente</h2>
           <a href={supportWhatsapp} target="_blank" rel="noopener noreferrer">WhatsApp {supportPhone}</a>
           <a href={supportInstagram} target="_blank" rel="noopener noreferrer">Instagram @passevent.ar</a>
-        </div>
-        <nav className="site-footer-links" aria-label="Información legal">
+        </section>
+        <nav className="site-footer-group" aria-labelledby="site-footer-legal">
+          <h2 id="site-footer-legal">Información legal</h2>
           <Link to="/terminos-y-condiciones">Términos y condiciones</Link>
           <Link to="/politica-de-reservas">Política de reservas</Link>
           <Link to="/politica-de-privacidad">Política de privacidad</Link>

@@ -40,10 +40,9 @@ export function ReceptionShell({ title, items, email, signingOut, onSignOut, chi
     <div className="workspace">
       <SkipToContent />
       <SiteHeader menu={
-        <Button variant="plain" className="workspace-menu" aria-label="Menú" title="Menú"
+        <Button variant="plain" className="workspace-menu" aria-label="Abrir menú" title="Abrir menú"
           aria-haspopup="dialog" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}>
           <span className="workspace-menu-icon" aria-hidden="true" />
-          <span className="workspace-menu-label">Menú</span>
         </Button>
       } />
       <aside className="workspace-sidebar" aria-label={title}>

@@ -5,6 +5,8 @@ import { api, ApiError, errorMessage } from '../../shared/api'
 import type { FieldErrors, Session } from '../../shared/api'
 import { Button, Field, focusFirstError, Notice, PageShell, PasswordField, useTitle } from '../../shared/ui'
 import { ClubSettings } from '../club-settings/ClubSettings'
+import { OperatorClubs } from '../club-settings/OperatorClubs'
+import { OperatorOverview } from '../settlements/OperatorOverview'
 import { OperatorSettlements } from '../settlements/OperatorSettlements'
 import { ClubBalance } from '../settlements/ClubBalance'
 import { Agenda } from './Agenda'
@@ -15,7 +17,10 @@ import { ReceptionShell } from './ReceptionShell'
 const receptionHome = '/recepcion'
 const receptionAgenda = '/recepcion/agenda'
 const operatorHome = '/recepcion/operador'
+const operatorClubsPath = `${operatorHome}/clubes`
+const operatorSettlementsPath = `${operatorHome}/liquidaciones`
 const reconciliationPath = `${operatorHome}/conciliacion`
+const settlementParams = ['liquidacionClub', 'from', 'to', 'page', 'seccion', 'movementsState']
 
 export function Reception() {
   const [session, setSession] = useState<Session | null>()
@@ -32,8 +37,10 @@ export function Reception() {
   const search = path === '/recepcion/buscar'
   const settlements = path === '/recepcion/liquidaciones'
   const reconciliation = path === reconciliationPath
-  const operator = path === operatorHome || reconciliation
-  const heading = operator ? 'Liquidaciones por club' : settlements ? 'Liquidaciones'
+  const operatorClubs = path === operatorClubsPath
+  const operatorStart = path === operatorHome
+  const operator = operatorStart || reconciliation || operatorClubs || path === operatorSettlementsPath
+  const heading = operatorStart ? 'Inicio' : operatorClubs ? 'Clubes' : operator ? 'Liquidaciones por club' : settlements ? 'Liquidaciones'
     : courts ? 'Canchas y horarios' : settings ? 'Configuración' : search ? 'Buscar reservas'
       : home ? 'Inicio' : 'Agenda de recepción'
   const business = session?.businesses.find((member) => member.id === params.get('club')) ?? session?.businesses[0]
@@ -101,14 +108,18 @@ export function Reception() {
 
   const operatorParams = new URLSearchParams(params)
   operatorParams.delete('seccion')
+  operatorParams.delete('operatorClub')
   const operatorSearch = operatorParams.size ? `?${operatorParams}` : ''
-  if (reconciliation || (path === operatorHome && params.get('seccion') === 'conciliacion')) {
-    return <Navigate replace to={`${operatorHome}${operatorSearch}`} />
+  const operatorSettlementsTo = `${operatorSettlementsPath}${operatorSearch}`
+  if (reconciliation || (operatorStart && settlementParams.some((name) => params.has(name)))) {
+    return <Navigate replace to={operatorSettlementsTo} />
   }
   const query = business ? `?${new URLSearchParams({ club: business.id })}` : ''
   const settingsTo = `/recepcion/configuracion${query}`
   const items = operatorAccount ? [
-    { label: 'Liquidaciones por club', to: `${operatorHome}${operatorSearch}` },
+    { label: 'Inicio', to: operatorHome },
+    { label: 'Liquidaciones por club', to: operatorSettlementsTo },
+    { label: 'Clubes', to: operatorClubsPath },
   ] : business ? [
     { label: 'Inicio', to: `${receptionHome}${query}` },
     { label: 'Agenda', to: `${receptionAgenda}${query}` },
@@ -143,7 +154,9 @@ export function Reception() {
           </div>}
         </div>
         {logoutError && <Notice tone="error">{logoutError}</Notice>}
-        {operator ? (operatorAccount ? <OperatorSettlements onSessionExpired={expire} />
+        {operator ? (operatorAccount ? (operatorStart ? <OperatorOverview settlementsTo={operatorSettlementsTo} onSessionExpired={expire} />
+          : operatorClubs ? <OperatorClubs onSessionExpired={expire} />
+          : <OperatorSettlements onSessionExpired={expire} />)
           : <AccountAccessNotice busy={signingOut} onSwitch={() => void signOut()}
               destination={business ? { path: `${receptionAgenda}${query}`, label: 'Ir a la agenda' } : undefined}>
               Esta sección requiere una cuenta de operador de PassEvent.

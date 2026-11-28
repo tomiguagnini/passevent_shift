@@ -100,7 +100,7 @@ Antes del lanzamiento público, completá en los textos legales la razón social
 
 - Consultá `/api/ready` en el dominio público. Devuelve `200` cuando la API puede consultar PostgreSQL y `503` si pierde la conexión. `/api/health` comprueba que el proceso responde.
 - Registrá el primer club desde la web y verificá el recorrido de reserva. Si configuraste el correo, comprobá que llegue el aviso con un enlace al dominio público. Probá el checkout, el webhook y las devoluciones de Mercado Pago en un entorno de pruebas antes de habilitarlo por club.
-- Ingresá a **Recepción** con el correo y la contraseña del operador configurados en el servidor. La sesión debe abrir **Liquidaciones por club**.
+- Ingresá a **Recepción** con el correo y la contraseña del operador configurados en el servidor. La sesión debe abrir el **Inicio** del operador.
 
 ### Operador de producción
 
@@ -165,7 +165,8 @@ Las confirmaciones y cancelaciones crean avisos en cola. El trabajador procesa l
 
 ### Saldo y giros por club
 
-- En [Liquidaciones por club](http://localhost:5173/recepcion/operador), el operador ve la recaudación online, la comisión de PassEvent y el saldo actual. PassEvent absorbe los costos del proveedor de pagos. Los cobros en efectivo aparecen en la vista del club como dato de caja, sin comisión ni efecto sobre el saldo online.
+- En el [Inicio del operador](http://localhost:5173/recepcion/operador) se ve el saldo disponible a transferir de todos los clubes y la actividad del mes. La recaudación mensual agrupa el online con el efectivo registrado y muestra ambos importes por separado.
+- En [Liquidaciones por club](http://localhost:5173/recepcion/operador/liquidaciones), el operador ve la recaudación online, la comisión de PassEvent y el saldo actual. PassEvent absorbe los costos del proveedor de pagos. Los cobros en efectivo aparecen en la vista del club como dato de caja, sin comisión ni efecto sobre el saldo online.
 - Para registrar una transferencia o un depósito ya realizado al club, elegí **Registrar transferencia o depósito**. Ingresá el importe y un texto de referencia. Si dejás vacía la fecha, se usa la actual en Argentina. El giro se descuenta del saldo y su importe no puede exceder lo disponible.
 - En [Liquidaciones](http://localhost:5173/recepcion/liquidaciones), recepción elige un rango de fechas para ver lo recaudado y los giros del período. El saldo actual toma toda la recaudación y los giros registrados.
 

@@ -62,17 +62,23 @@ El control Mostrar u Ocultar contraseña va dentro del campo y tiene 32 px de al
 
 La tarjeta de perfil muestra la foto elegida antes de guardar. La ficha pública coloca la foto y la descripción cerca del nombre del club.
 
-El pie de página reúne el contacto de PassEvent y los enlaces legales en todas las vistas. La grilla se apila en pantallas angostas y las páginas legales usan una columna de lectura con títulos de sección.
+El pie de página reúne el logo de Shift, el contacto de PassEvent y los enlaces legales en todas las vistas. Una línea separa los derechos de autor al pie. La grilla se apila en pantallas angostas y las páginas legales usan una columna de lectura con títulos de sección.
 
-El Inicio de recepción reutiliza la presentación de la ficha pública y muestra al lado el enlace para abrir o compartir las reservas. En un celular, las dos tarjetas se apilan.
+El Inicio de recepción reutiliza la foto y la descripción de la ficha pública, con el nombre del club como título de la vista previa. Al lado está el enlace para abrir o compartir las reservas. Si falta la foto del club, la vista previa muestra las iniciales con el mismo estilo que Configuración. En un celular, las dos tarjetas se apilan.
 
 Las confirmaciones de cancelación y liberación usan el tono de peligro. El resto de la agenda permanece detrás del diálogo hasta aceptar o volver. Una vista previa muestra el horario y el alcance del cambio. Los conflictos identifican la fecha y la ocupación que requiere atención.
 
 El turno del jugador conserva el código destacado de la confirmación y agrupa fecha, horario y cancha en la misma tarjeta. La búsqueda de recepción mantiene un orden por reserva y apila los datos y las acciones cuando falta ancho.
 
+Los correos de confirmación y cancelación muestran la marca Shift y PassEvent sobre zinc oscuro. El fondo rosa suave destaca el código y el botón principal abre el turno. La plantilla de correo usa los colores de Shift en estilos inline y adjunta el logo como imagen PNG para que el mensaje incluya la marca.
+
 Liquidaciones destaca el saldo actual en una tarjeta rosa suave encima del filtro por período. La recaudación online y los giros usan cifras tabulares. El efectivo se indica aparte en la vista del club. La cuenta de operador tiene el detalle de comisión y el control para registrar giros.
 
-Los paneles autenticados mantienen visible la cabecera de marca al desplazar la página. En escritorio, el lateral zinc con la cuenta y sus secciones queda debajo de la cabecera. La sección activa lleva una marca rosa y un fondo visible. En pantallas estrechas, un botón en la cabecera abre el menú lateral y deja todo el ancho libre para el contenido.
+El Inicio del operador destaca el saldo disponible a transferir con la misma paleta de Liquidaciones. Debajo, la recaudación, las comisiones y las reservas confirmadas se reúnen bajo el período mensual en tarjetas que se apilan en el celular.
+
+Los paneles autenticados mantienen visible la cabecera de marca al desplazar la página. En escritorio, el lateral zinc con la cuenta y sus secciones queda debajo de la cabecera. La sección activa lleva una marca rosa y un fondo visible. En pantallas estrechas, el botón de tres líneas a la izquierda de la cabecera abre el menú lateral desde ese mismo borde.
+
+La tarjeta de reservas públicas muestra el estado y quién aplicó la pausa. Configuración y Clubes del operador comparten la tarjeta y el diálogo de confirmación. La agenda indica cuándo PassEvent clausuró el club. Los jugadores que abren un enlace pausado ven un aviso y un acceso al directorio.
 
 ## Tokens
 

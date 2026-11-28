@@ -154,6 +154,7 @@ export interface AgendaData {
   timeZone: string
   today: string
   lastDate: string
+  bookingClosed: boolean
   bookings: AgendaBooking[]
   resources: ResourceBase[]
   occupancies: AgendaOccupation[]
@@ -173,8 +174,14 @@ export interface WeeklyRule {
 
 export type SettingsResource = ResourceBase & { rules: WeeklyRule[] }
 
+export interface ClubBookingStatus {
+  clubPaused: boolean
+  operatorPaused: boolean
+  closed: boolean
+}
+
 export interface SettingsData {
-  business: Business
+  business: Business & { bookingStatus: ClubBookingStatus }
   resources: SettingsResource[]
   mercadoPagoConfigured: boolean
 }
