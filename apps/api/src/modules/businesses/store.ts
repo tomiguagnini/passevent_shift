@@ -2,6 +2,7 @@ import { QueryTypes, type Transaction } from 'sequelize';
 import { db } from '../../db.js';
 import { mercadoPagoConfig } from '../mercadopago/client.js';
 import { priceOnlineBooking, type OnlineServicePolicy } from '../settlements/online-pricing.js';
+import { bookingsUnavailable, clubBookingStatusColumn, type ClubBookingStatus } from './booking-status.js';
 
 export type BusinessProfile = {
   name: string;
@@ -49,7 +50,8 @@ export async function listPublicBusinesses(): Promise<(ClubListing & { startingP
         b.online_service_rate_bps AS "rateBps", b.online_service_mode = 'visible' AS visible
       FROM businesses b
       JOIN resources r ON r.business_id = b.id
-      WHERE (b.cash_enabled OR (b.mercadopago_enabled AND $mercadoPagoConfigured AND r.price_cents > 0))
+      WHERE NOT ${bookingsUnavailable}
+        AND (b.cash_enabled OR (b.mercadopago_enabled AND $mercadoPagoConfigured AND r.price_cents > 0))
         AND EXISTS (
           SELECT 1 FROM weekly_rules w
           WHERE w.resource_id = r.id AND w.end_minute - w.start_minute >= r.duration_minutes
@@ -64,9 +66,9 @@ export async function listPublicBusinesses(): Promise<(ClubListing & { startingP
   }));
 }
 
-export async function findBusinessBySlug(slug: string): Promise<Business | undefined> {
-  const [business] = await db.query<Business>(
-    `SELECT ${businessColumns} FROM businesses WHERE slug = $slug`,
+export async function findBusinessBySlug(slug: string) {
+  const [business] = await db.query<Business & { bookingStatus: ClubBookingStatus }>(
+    `SELECT ${businessColumns}, ${clubBookingStatusColumn} FROM businesses WHERE slug = $slug`,
     { bind: { slug }, type: QueryTypes.SELECT },
   );
   return business;

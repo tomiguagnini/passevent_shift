@@ -15,13 +15,24 @@ export async function lockResource(resourceId: string, transaction: Transaction)
 export async function closeExpiredHolds(transaction?: Transaction, slot?: ResourceInterval): Promise<number> {
   // Creation waits for every overlapping hold. Background cleanup skips locks from other transactions.
   const overlap = slot ? 'AND o.resource_id = $resourceId AND o.starts_at < $endsAt AND o.ends_at > $startsAt' : '';
-  const limit = slot ? '' : 'LIMIT 500';
-  const lock = slot ? 'FOR UPDATE' : 'FOR UPDATE SKIP LOCKED';
+  return closeHolds(`o.expires_at <= clock_timestamp() ${overlap}`, transaction,
+    slot ? { resourceId: slot.resourceId, startsAt: slot.startsAt, endsAt: slot.endsAt } : undefined, !slot);
+}
+
+export function closeClubHolds(businessId: string, transaction: Transaction): Promise<number> {
+  return closeHolds(`o.expires_at IS NOT NULL AND o.resource_id IN (
+    SELECT id FROM resources WHERE business_id = $businessId
+  )`, transaction, { businessId }, false);
+}
+
+async function closeHolds(condition: string, transaction: Transaction | undefined,
+  bind: Record<string, string> | undefined, background: boolean): Promise<number> {
+  const limit = background ? 'LIMIT 500 FOR UPDATE SKIP LOCKED' : 'FOR UPDATE';
   const [result] = await db.query<{ count: number }>(`
     WITH candidates AS (
       SELECT o.id FROM occupancies o
-      WHERE o.kind = 'booking' AND o.active AND o.expires_at <= clock_timestamp() ${overlap}
-      ORDER BY o.id ${limit} ${lock}
+      WHERE o.kind = 'booking' AND o.active AND ${condition}
+      ORDER BY o.id ${limit}
     ), closed AS (
       UPDATE occupancies o SET active = false
       FROM candidates c WHERE o.id = c.id
@@ -32,13 +43,7 @@ export async function closeExpiredHolds(transaction?: Transaction, slot?: Resour
       RETURNING b.id
     )
     SELECT count(*)::int AS count FROM expired
-  `, {
-    type: QueryTypes.SELECT,
-    transaction,
-    bind: slot ? {
-      resourceId: slot.resourceId, startsAt: slot.startsAt, endsAt: slot.endsAt,
-    } : undefined,
-  });
+  `, { type: QueryTypes.SELECT, transaction, bind });
 
   return result.count;
 }

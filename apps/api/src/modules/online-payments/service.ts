@@ -4,6 +4,7 @@ import { AppError } from '../../errors.js';
 import { bookingManagementPath } from '../booking-access/token.js';
 import { lockHold, type HoldAccess } from '../bookings/holds.js';
 import { effectiveBookingStatus, type BookingStatus, type Customer } from '../bookings/record.js';
+import { requirePublicBookingsOpen } from '../businesses/booking-status.js';
 import { checkoutHoldSeconds, createMercadoPagoCheckout, findMercadoPagoPayment, getMercadoPagoPayment, mercadoPagoConfig,
   refundMercadoPagoPayment, requireMercadoPago } from '../mercadopago/client.js';
 import { getNavePayment, naveConfig, refundNavePayment, requireNave } from '../nave/client.js';
@@ -85,9 +86,10 @@ export async function startMercadoPagoPayment(access: HoldAccess, customer: Cust
   const { bookingId } = access;
   const path = paymentPath(bookingId);
   const claim = await db.transaction(async (transaction) => {
-    const { hold, mercadoPagoEnabled } = await lockHold(access, transaction);
+    const { hold, mercadoPagoEnabled, unavailable } = await lockHold(access, transaction);
     const existing = await findPayment(bookingId, transaction);
     if (existing) return { existing };
+    requirePublicBookingsOpen(unavailable);
     if (!mercadoPagoEnabled || hold.priceCents <= 0) {
       throw new AppError(409, 'MERCADO_PAGO_DISABLED', 'El pago con Mercado Pago no está disponible para este turno.');
     }

@@ -228,6 +228,12 @@ describe('gestión del turno', () => {
       expect(content).toContain(club.courtName);
       expect(content).toContain('20:00');
       expect(content).toContain(bookingManagementPath(id));
+      expect(content).toContain('Content-Type: text/plain; charset=utf-8');
+      expect(content).toContain('Content-Type: text/html; charset=utf-8');
+      expect(content).toContain('Content-ID: <passevent-logo@passevent-shift.invalid>');
+      expect(content).toContain('src=3D"cid:passevent-logo@passevent-shift.invalid"');
+      expect(content).toContain(`${bookingManagementPath(id)}"`);
+      expect(content).toContain('Ver mi turno</a>');
     } finally {
       if (previousDirectory === undefined) delete process.env.MAIL_PREVIEW_DIR;
       else process.env.MAIL_PREVIEW_DIR = previousDirectory;

@@ -2,6 +2,7 @@ import { DateTime } from 'luxon';
 import { QueryTypes, type Transaction } from 'sequelize';
 import { db } from '../../db.js';
 import { AppError } from '../../errors.js';
+import { bookingsUnavailable, requirePublicBookingsOpen } from '../businesses/booking-status.js';
 import { findBusinessBySlug, listResourceSettings, type WeeklyRule } from '../businesses/store.js';
 import { ensureBusinessFixed } from '../fixed/service.js';
 import { checkoutHoldSeconds, mercadoPagoConfig } from '../mercadopago/client.js';
@@ -25,8 +26,10 @@ function slotsForDay(day: DateTime, rules: WeeklyRule[], durationMinutes: number
 }
 
 export async function listAvailability(slug: string, date?: string) {
-  const business = await findBusinessBySlug(slug);
-  if (!business) throw new AppError(404, 'BUSINESS_NOT_FOUND', 'No encontramos el club.');
+  const found = await findBusinessBySlug(slug);
+  if (!found) throw new AppError(404, 'BUSINESS_NOT_FOUND', 'No encontramos el club.');
+  const { bookingStatus, ...business } = found;
+  requirePublicBookingsOpen(bookingStatus.clubPaused || bookingStatus.operatorPaused || bookingStatus.closed);
 
   const { today, lastDate } = calendarWindow(business.timeZone);
   const requested = date ?? today;
@@ -101,15 +104,17 @@ export async function getBookableSlot(
   transaction: Transaction,
 ): Promise<Slot & Omit<SlotResource, 'durationMinutes'> & { resourceId: string }> {
   const { slug, resourceId, startsAt } = input;
-  const [resource] = await db.query<SlotResource>(
+  const [resource] = await db.query<SlotResource & { unavailable: boolean }>(
     `SELECT b.id AS "businessId", b.time_zone AS "timeZone",
       b.cash_enabled AS "cashEnabled", b.mercadopago_enabled AS "mercadoPagoEnabled", b.hold_minutes AS "holdMinutes",
+      ${bookingsUnavailable} AS unavailable,
       r.duration_minutes AS "durationMinutes", r.price_cents AS "priceCents"
       FROM resources r JOIN businesses b ON b.id = r.business_id
       WHERE r.id = $resourceId AND b.slug = $slug FOR SHARE OF b, r`,
     { bind: { slug, resourceId }, transaction, type: QueryTypes.SELECT },
   );
   if (!resource) throw new AppError(404, 'RESOURCE_NOT_FOUND', 'No encontramos la cancha en este club.');
+  requirePublicBookingsOpen(resource.unavailable);
 
   const now = DateTime.utc();
   const { today, lastDate } = calendarWindow(resource.timeZone);

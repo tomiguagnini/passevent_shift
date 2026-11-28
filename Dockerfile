@@ -22,6 +22,7 @@ ENV NODE_ENV=production HOST=0.0.0.0 PORT=3001
 COPY --from=runtime-dependencies /app/node_modules ./node_modules
 COPY apps/api/package.json ./apps/api/
 COPY apps/api/db/migrations ./apps/api/db/migrations
+COPY apps/api/assets ./apps/api/assets
 COPY --from=build /app/apps/api/dist ./apps/api/dist
 COPY --from=build /app/apps/web/dist ./apps/web/dist
 USER node

@@ -2,7 +2,7 @@ import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { requireAdmin, requireBusinessAccess, requirePlatformOperator } from '../../auth/access.js';
 import { validate } from '../../bookings/validation.js';
-import { balanceToday, clubBalance, registerClubTransfer } from '../balance.js';
+import { balanceToday, clubBalance, operatorOverview, registerClubTransfer } from '../balance.js';
 import { sendSettlementCsv } from './export.js';
 import { settlementReport } from './report.js';
 import { closeSettlement, previewSettlement, recordTransfer, settlementDetail } from './service.js';
@@ -59,6 +59,10 @@ function closingId(value: unknown) {
 
 export const operatorSettlementRouter = Router();
 operatorSettlementRouter.use(requireAdmin, requirePlatformOperator);
+
+operatorSettlementRouter.get('/overview', async (_request, response) => {
+  response.json(await operatorOverview());
+});
 
 operatorSettlementRouter.get('/businesses', async (_request, response) => {
   response.json({ businesses: await listBusinesses() });

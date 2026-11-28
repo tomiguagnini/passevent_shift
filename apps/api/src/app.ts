@@ -10,7 +10,7 @@ import { adminBookingsRouter, publicBookingsRouter } from './modules/bookings/in
 import { receptionOperationsRouter } from './modules/bookings/operations.js';
 import { bookingSearchRouter } from './modules/bookings/search.js';
 import { cloudinaryDeliveryOrigin } from './modules/businesses/cloudinary.js';
-import { businessesRouter, publicBusinessesRouter } from './modules/businesses/router.js';
+import { businessesRouter, operatorClubsRouter, publicBusinessesRouter } from './modules/businesses/router.js';
 import { businessProfileRouter, publicBusinessPhotoRouter } from './modules/businesses/profile.js';
 import { fixedRouter } from './modules/fixed/router.js';
 import { bookingNoticesRouter } from './modules/notifications/router.js';
@@ -80,6 +80,7 @@ export function createApp(webRoot?: string) {
     clubSettlementRouter,
   );
   app.use('/api/operator/settlements', settlementLedgerRouter, operatorSettlementRouter);
+  app.use('/api/operator/businesses', operatorClubsRouter);
 
   const notFound: express.RequestHandler = (_req, _res, next) => {
     next(new AppError(404, 'NOT_FOUND', 'La página solicitada no existe.'));

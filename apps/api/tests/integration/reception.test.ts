@@ -121,6 +121,57 @@ afterAll(async () => {
 });
 
 describe('operación diaria de recepción', () => {
+  it('aplica pausas independientes y reserva la clausura reversible al operador', async () => {
+    const date = dateIn(10);
+    const clubStatus = `${adminPath}/booking-status`;
+    const operatorStatus = `/api/operator/businesses/${businessId}/booking-status`;
+    const holdRequest = () => publicApi.post(`${publicPath}/holds`).send({ resourceId, startsAt: slotAt(date, '18:30') });
+    const directory = async () => (await publicApi.get('/api/public/businesses').expect(200)).body.businesses;
+    const listed = expect.objectContaining({ slug: clubSlug });
+    const manual = { resourceId, date, startMinute: 17 * 60, ...customer };
+    const created = await schedule('bookings', manual).expect(201);
+    const { body: held } = await holdRequest().expect(201);
+    expect(await directory()).toContainEqual(listed);
+
+    await publicApi.patch(clubStatus).send({ enabled: true }).expect(401);
+    await unrelated.patch(clubStatus).send({ enabled: true }).expect(403);
+    await reception.patch(operatorStatus).send({ control: 'closed', enabled: true }).expect(403);
+    await reception.patch(clubStatus).send({ control: 'closed', enabled: true }).expect(400);
+    await reception.patch(clubStatus).send({ enabled: true }).expect(200);
+    expect(await directory()).not.toContainEqual(listed);
+    expect((await publicApi.get(`${publicPath}/availability`).query({ date }).expect(409)).body.error.code)
+      .toBe('CLUB_BOOKINGS_PAUSED');
+    await holdRequest().expect(409);
+    const confirmCash = () => publicApi.post(`${publicPath}/holds/${held.bookingId}/cash`)
+      .auth(held.token, { type: 'bearer' }).send(customer);
+    expect((await confirmCash().expect(409)).body.error.code).toBe('CLUB_BOOKINGS_PAUSED');
+    await schedule('bookings', { ...manual, startMinute: 20 * 60 }, true).expect(200);
+
+    await db.query(`INSERT INTO platform_operators (administrator_id) SELECT id FROM administrators WHERE email = $email`,
+      { bind: { email: unrelatedEmail } });
+    expect((await unrelated.get('/api/operator/businesses').expect(200)).body.businesses).toContainEqual(
+      expect.objectContaining({ id: businessId, bookingStatus: { clubPaused: true, operatorPaused: false, closed: false } }),
+    );
+    const operate = (control: string, enabled: boolean) => unrelated.patch(operatorStatus).send({ control, enabled }).expect(200);
+    await operate('operatorPaused', true);
+    await reception.patch(clubStatus).send({ enabled: false }).expect(200);
+    expect(await directory()).not.toContainEqual(listed);
+    await operate('closed', true);
+    expect((await agenda(date)).body).toMatchObject({ bookingClosed: true,
+      bookings: [expect.objectContaining({ bookingId: created.body.id, bookingStatus: 'confirmed' })] });
+    expect((await schedule('bookings', { ...manual, startMinute: 20 * 60 }, true).expect(409)).body.error.code).toBe('CLUB_CLOSED');
+    await schedule('fixed-series', { resourceId, date, startMinute: 20 * 60, endMinute: 21 * 60 + 30, title: 'Fijo' }).expect(409);
+    await schedule(`bookings/${created.body.id}/cash`, {}).expect(200);
+
+    expect((await operate('closed', false)).body).toEqual({ clubPaused: false, operatorPaused: true, closed: false });
+    await schedule('bookings', { ...manual, startMinute: 20 * 60 }).expect(201);
+    await holdRequest().expect(409);
+    await operate('operatorPaused', false);
+    expect(await directory()).toContainEqual(listed);
+    await confirmCash().expect(410);
+    await holdRequest().expect(201);
+  });
+
   it('carga una reserva manual, registra el efectivo una vez y libera el horario al cancelar', async () => {
     const date = dateIn(2);
     const input = { resourceId, date, startMinute: 20 * 60, ...customer };

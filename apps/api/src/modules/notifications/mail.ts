@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { link, mkdir, rm, writeFile } from 'node:fs/promises';
+import { link, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { isIP } from 'node:net';
 import { join, resolve } from 'node:path';
 import nodemailer from 'nodemailer';
@@ -7,6 +7,9 @@ import type SMTPTransport from 'nodemailer/lib/smtp-transport/index.js';
 import { config } from '../../config.js';
 import { bookingManagementPath } from '../booking-access/token.js';
 import type { NoticeChannel, NoticeKind } from './outbox.js';
+import { bookingNoticeLogoCid, renderBookingNoticeHtml } from './template.js';
+
+const logoPath = new URL('../../../assets/passevent-email.png', import.meta.url);
 
 type DeliveryBase = { from: string; origin: string };
 type DeliveryConfiguration = DeliveryBase & (
@@ -92,26 +95,39 @@ export function validateMailEnvironment() {
   }
 }
 
-function noticeMessage(notice: OutgoingNotice, options: DeliveryBase) {
+async function noticeMessage(notice: OutgoingNotice, options: DeliveryBase) {
   const bookingTime = new Intl.DateTimeFormat('es-AR', {
     timeZone: notice.timeZone, dateStyle: 'full', timeStyle: 'short', hourCycle: 'h23',
   }).format(notice.startsAt);
   const managementUrl = new URL(bookingManagementPath(notice.bookingId), options.origin).href;
   const confirmed = notice.kind === 'confirmed';
-  const action = confirmed ? 'Tu turno está confirmado.' : 'Tu turno fue cancelado.';
-  const paymentInstruction = confirmed && notice.paymentStatus === 'cash_due' ? '\n\nPagá en efectivo en la cancha.' : '';
-  const summary = [
-    `Club: ${notice.clubName}`,
-    `Cancha: ${notice.resourceName}`,
-    `Fecha y hora: ${bookingTime}`,
-    `Código de turno: ${notice.bookingCode}`,
-  ].join('\n');
+  const title = confirmed ? 'Tu turno está confirmado' : 'Tu turno fue cancelado';
+  let paymentInstruction = '';
+  if (confirmed && notice.paymentStatus === 'cash_due') paymentInstruction = 'Pagá en efectivo en la cancha.';
+  if (confirmed && notice.paymentStatus === 'online_paid') paymentInstruction = 'Pago online confirmado.';
+  const details = [
+    { label: 'Club', value: notice.clubName },
+    { label: 'Cancha', value: notice.resourceName },
+    { label: 'Fecha y hora', value: bookingTime },
+  ];
+  const summary = details.map(({ label, value }) => `${label}: ${value}`).join('\n');
+  const text = [
+    `${title}.`,
+    `${summary}\nCódigo de turno: ${notice.bookingCode}`,
+    paymentInstruction,
+    `Consultá el turno con tu enlace privado:\n${managementUrl}\n`,
+  ].filter(Boolean).join('\n\n');
 
   return {
     from: options.from,
     to: { address: notice.recipientEmail, name: '' },
     subject: `${confirmed ? 'Turno confirmado' : 'Turno cancelado'} · ${notice.bookingCode}`,
-    text: `${action}\n\n${summary}${paymentInstruction}\n\nConsultá el turno con tu enlace privado:\n${managementUrl}\n`,
+    text,
+    html: renderBookingNoticeHtml({ title, details, bookingCode: notice.bookingCode, paymentInstruction, managementUrl }),
+    attachments: [{
+      filename: 'passevent.png', contentType: 'image/png', contentDisposition: 'inline',
+      cid: bookingNoticeLogoCid, content: await readFile(logoPath),
+    }],
     date: notice.createdAt,
     messageId: `<${notice.id}@passevent-shift.invalid>`,
   };
@@ -142,7 +158,7 @@ export function createDelivery(configuration: DeliveryConfiguration): {
     return {
       channel: 'preview',
       async send(notice) {
-        const { message } = await transport.sendMail(noticeMessage(notice, configuration));
+        const { message } = await transport.sendMail(await noticeMessage(notice, configuration));
         if (!Buffer.isBuffer(message)) throw new Error('El transporte local no devolvió un email.');
         await writePreview(configuration.directory, notice.id, message);
       },
@@ -153,7 +169,7 @@ export function createDelivery(configuration: DeliveryConfiguration): {
   return {
     channel: 'smtp',
     async send(notice) {
-      const info = await transport.sendMail(noticeMessage(notice, configuration));
+      const info = await transport.sendMail(await noticeMessage(notice, configuration));
       if (info.accepted.length !== 1) throw new Error('El servidor SMTP no aceptó el destinatario.');
     },
   };

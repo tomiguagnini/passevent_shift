@@ -6,7 +6,6 @@ import { createApp } from '../../src/app.js';
 import { config } from '../../src/config.js';
 import { db } from '../../src/db.js';
 import { migrate } from '../../src/migrate.js';
-import { expireHolds } from '../../src/modules/bookings/holds.js';
 import { reconcileOnlineRefunds } from '../../src/modules/online-payments/service.js';
 
 const app = createApp();
@@ -211,11 +210,14 @@ describe('reservas con Mercado Pago', () => {
     expect(reopened.body.resources[0].slots).toEqual(expect.arrayContaining([expect.objectContaining({ startsAt: held.startsAt })]));
   });
 
-  it('conserva un cobro tardío para devolverlo sin recuperar el turno', async () => {
+  it('libera el checkout al clausurar y conserva el cobro tardío para devolver sin recuperar el turno', async () => {
     const held = await start(9);
-    await db.query(`UPDATE occupancies SET expires_at = now() - interval '1 minute' WHERE id = $id`,
-      { bind: { id: held.bookingId } });
-    await expireHolds();
+    const statusPath = `/api/operator/businesses/${businessId}/booking-status`;
+    await other.patch(statusPath).send({ control: 'closed', enabled: true }).expect(200);
+    expect((await held.state().expect(200)).body).toMatchObject({
+      status: 'expired', bookingStatus: 'expired', checkoutUrl: null, managementPath: null,
+    });
+    await other.patch(statusPath).send({ control: 'closed', enabled: false }).expect(200);
     const next = await publicClient.post(`${publicPath}/holds`).send({ resourceId, startsAt: held.startsAt }).expect(201);
     expect((await held.state().expect(200)).body.status).toBe('expired');
     provider.set('late', { order: held.orderId, status: 'APPROVED' });
@@ -302,5 +304,13 @@ describe('reservas con Mercado Pago', () => {
     const final = await reception.get(clubPath).expect(200);
     expect(final.body.balanceCents).toBe(74566);
     expect(final.body).not.toHaveProperty('refundsPending');
+
+    const overviewPath = '/api/operator/settlements/overview';
+    await publicClient.get(overviewPath).expect(401);
+    await reception.get(overviewPath).expect(403);
+    const { body: overview } = await other.get(overviewPath).expect(200);
+    expect(overview).toMatchObject({ from: `${today.slice(0, 7)}-01`, to: today });
+    expect(BigInt(overview.transferableCents)).toBeGreaterThanOrEqual(BigInt(final.body.balanceCents));
+    expect(BigInt(overview.monthBookings)).toBeGreaterThanOrEqual(2n);
   });
 });

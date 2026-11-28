@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { QueryTypes, type Transaction } from 'sequelize';
 import { db } from '../../db.js';
 import { AppError } from '../../errors.js';
+import { requireReceptionBookingsOpen } from '../businesses/booking-status.js';
 import { materializeResourceFixed } from '../fixed/service.js';
 import { enqueueBookingNotice } from '../notifications/outbox.js';
 import { calendarWindow, localInterval } from '../scheduling/dates.js';
@@ -23,8 +24,9 @@ export type ScheduleInput = {
 
 async function prepare(input: ScheduleInput, transaction: Transaction) {
   await lockResource(input.resourceId, transaction);
-  const [resource] = await db.query<{ timeZone: string; priceCents: number; durationMinutes: number }>(`
-    SELECT b.time_zone AS "timeZone", r.price_cents AS "priceCents", r.duration_minutes AS "durationMinutes"
+  const [resource] = await db.query<{ timeZone: string; priceCents: number; durationMinutes: number; closed: boolean }>(`
+    SELECT b.time_zone AS "timeZone", r.price_cents AS "priceCents", r.duration_minutes AS "durationMinutes",
+      b.booking_closed_by_operator AS closed
     FROM resources r JOIN businesses b ON b.id = r.business_id
     WHERE r.id = $resourceId AND r.business_id = $businessId
     FOR SHARE OF b, r
@@ -33,6 +35,7 @@ async function prepare(input: ScheduleInput, transaction: Transaction) {
     bind: { resourceId: input.resourceId, businessId: input.businessId },
   });
   if (!resource) throw new AppError(404, 'RESOURCE_NOT_FOUND', 'No encontramos la cancha en este club.');
+  if (input.kind === 'booking') requireReceptionBookingsOpen(resource.closed);
 
   const { today, lastDate } = calendarWindow(resource.timeZone);
   if (input.date < today || input.date > lastDate) {

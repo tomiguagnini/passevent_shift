@@ -35,8 +35,8 @@ type AgendaOccupancy = {
 };
 
 export async function getAgenda(businessId: string, requestedDate?: string) {
-  const [business] = await db.query<{ timeZone: string }>(
-    'SELECT time_zone AS "timeZone" FROM businesses WHERE id = $businessId',
+  const [business] = await db.query<{ timeZone: string; bookingClosed: boolean }>(
+    'SELECT time_zone AS "timeZone", booking_closed_by_operator AS "bookingClosed" FROM businesses WHERE id = $businessId',
     { type: QueryTypes.SELECT, bind: { businessId } },
   );
   if (!business) throw new AppError(404, 'BUSINESS_NOT_FOUND', 'No encontramos este club.');
@@ -64,13 +64,14 @@ export async function getAgenda(businessId: string, requestedDate?: string) {
     const bookings = await db.query<AgendaRow>(`
       SELECT b.id AS "bookingId", b.code, r.id AS "resourceId", r.name AS "resourceName",
           o.starts_at AS "startsAt", o.ends_at AS "endsAt", b.payment_status AS "paymentStatus",
-          ${effectiveBookingStatus} AS "bookingStatus",
+          b.status AS "bookingStatus",
           b.price_cents AS "priceCents", b.customer_name AS "customerName", b.source,
           b.cancellation_reason AS "cancellationReason"
       FROM resources r
       JOIN occupancies o ON o.resource_id = r.id
       JOIN bookings b ON b.id = o.id
       WHERE r.business_id = $businessId AND o.starts_at < $dayEnd AND o.ends_at > $dayStart
+        AND ${effectiveBookingStatus} <> 'expired'
       ORDER BY o.starts_at, r.name, b.id
     `, intervalOptions);
     const resources = await db.query<AgendaResource>(`
@@ -89,7 +90,7 @@ export async function getAgenda(businessId: string, requestedDate?: string) {
     `, intervalOptions);
 
     return {
-      date, timeZone, ...window, resources,
+      date, timeZone, ...window, resources, bookingClosed: business.bookingClosed,
       bookings: bookings.map((row) => ({
         ...row, startsAt: row.startsAt.toISOString(), endsAt: row.endsAt.toISOString(),
       })),

@@ -3,8 +3,10 @@ import { QueryTypes } from 'sequelize';
 import { z } from 'zod';
 import { db } from '../../db.js';
 import { AppError } from '../../errors.js';
-import { requireAdmin, requireBusinessAccess } from '../auth/access.js';
+import { requireAdmin, requireBusinessAccess, requirePlatformOperator } from '../auth/access.js';
+import { validate } from '../bookings/validation.js';
 import { mercadoPagoConfig, requireMercadoPago } from '../mercadopago/client.js';
+import { clubBookingStatusColumn, listOperatorClubs, updateClubBookingStatus, type ClubBookingStatus } from './booking-status.js';
 import { businessColumns, listPublicBusinesses, listResourceSettings, replaceWeeklyRules, type Business } from './store.js';
 
 export const publicBusinessesRouter = Router();
@@ -24,6 +26,9 @@ const businessInput = z.strictObject({
     .min(0, { error: 'Ingresá al menos 0 minutos.' }).max(10_080, { error: 'Ingresá hasta 7 días (10.080 minutos).' })
     .nullable().optional(),
 }).refine((settings) => Object.keys(settings).length > 0, { error: 'Enviá al menos un ajuste del club.' });
+
+const clubPauseInput = z.strictObject({ enabled: z.boolean() });
+const operatorBookingInput = clubPauseInput.extend({ control: z.enum(['operatorPaused', 'closed']) });
 
 const weeklyRuleInput = z.strictObject({
   weekday: z.int().min(1).max(7),
@@ -65,8 +70,8 @@ function fieldErrors(error: z.ZodError): Record<string, string> {
 }
 
 async function readClubSettings(businessId: string) {
-  const [business] = await db.query<Business>(
-    `SELECT ${businessColumns} FROM businesses WHERE id = $businessId`,
+  const [business] = await db.query<Business & { bookingStatus: ClubBookingStatus }>(
+    `SELECT ${businessColumns}, ${clubBookingStatusColumn} FROM businesses WHERE id = $businessId`,
     { bind: { businessId }, type: QueryTypes.SELECT },
   );
   if (!business) throw new AppError(404, 'BUSINESS_NOT_FOUND', 'No encontramos el club.');
@@ -76,9 +81,27 @@ async function readClubSettings(businessId: string) {
 
 export const businessesRouter = Router();
 
+export const operatorClubsRouter = Router();
+
+operatorClubsRouter.get('/', requireAdmin, requirePlatformOperator, async (_request, response) => {
+  response.json({ businesses: await listOperatorClubs() });
+});
+
+operatorClubsRouter.patch('/:businessId/booking-status', requireAdmin, requirePlatformOperator, async (request, response) => {
+  const businessId = validate(z.uuid(), request.params.businessId, 'Elegí un club válido.');
+  const { control, enabled } = validate(operatorBookingInput, request.body, 'Revisá el estado de reservas.');
+  response.json(await updateClubBookingStatus(businessId, control, enabled));
+});
+
 businessesRouter.get('/:businessId/settings', requireAdmin, async (request, response) => {
   const businessId = await requireBusinessAccess(response.locals.adminId, request.params.businessId);
   response.json(await readClubSettings(businessId));
+});
+
+businessesRouter.patch('/:businessId/booking-status', requireAdmin, async (request, response) => {
+  const businessId = await requireBusinessAccess(response.locals.adminId, request.params.businessId);
+  const { enabled } = validate(clubPauseInput, request.body, 'Revisá el estado de reservas.');
+  response.json(await updateClubBookingStatus(businessId, 'clubPaused', enabled));
 });
 
 businessesRouter.patch('/:businessId/settings', requireAdmin, async (request, response) => {

@@ -4,6 +4,7 @@ import { db } from '../../db.js';
 import { AppError } from '../../errors.js';
 import { getBookableSlot } from '../availability/service.js';
 import { bookingManagementPath } from '../booking-access/token.js';
+import { bookingsUnavailable, requirePublicBookingsOpen } from '../businesses/booking-status.js';
 import { materializeResourceFixed } from '../fixed/service.js';
 import { checkoutHoldSeconds, mercadoPagoConfig } from '../mercadopago/client.js';
 import { enqueueBookingNotice } from '../notifications/outbox.js';
@@ -91,8 +92,9 @@ export async function createHold(input: { slug: string; resourceId: string; star
 }
 
 export async function lockHold(access: HoldAccess, transaction: Transaction) {
-  const [business] = await db.query<{ cashEnabled: boolean; mercadoPagoEnabled: boolean }>(`
-    SELECT bu.cash_enabled AS "cashEnabled", bu.mercadopago_enabled AS "mercadoPagoEnabled"
+  const [business] = await db.query<{ cashEnabled: boolean; mercadoPagoEnabled: boolean; unavailable: boolean }>(`
+    SELECT bu.cash_enabled AS "cashEnabled", bu.mercadopago_enabled AS "mercadoPagoEnabled",
+      ${bookingsUnavailable} AS unavailable
     FROM bookings b
     JOIN occupancies o ON o.id = b.id
     JOIN resources r ON r.id = o.resource_id
@@ -141,8 +143,9 @@ function cashDisabled() {
 export async function confirmCash(access: HoldAccess, customer: Customer) {
   const { bookingId } = access;
   return db.transaction(async (transaction) => {
-    const { hold, cashEnabled } = await lockHold(access, transaction);
+    const { hold, cashEnabled, unavailable } = await lockHold(access, transaction);
     if (hold.status === 'confirmed') return confirmation(bookingId, hold);
+    requirePublicBookingsOpen(unavailable);
     if (hold.status === 'cancelled') {
       throw new AppError(409, 'HOLD_CANCELLED', 'El turno fue cancelado. Elegí un horario disponible.');
     }

@@ -3,6 +3,7 @@ import { DateTime } from 'luxon';
 import type { Transaction } from 'sequelize';
 import { db } from '../../db.js';
 import { AppError } from '../../errors.js';
+import { checkReceptionBookings } from '../businesses/booking-status.js';
 import { calendarWindow, localInterval } from '../scheduling/dates.js';
 import { closeExpiredHolds, listConflicts, lockResource, type ScheduleConflict } from '../scheduling/occupancy.js';
 import {
@@ -109,6 +110,7 @@ export async function createFixedSeries(businessId: string, input: NewSeries, pr
     const timeZone = await findResourceTimeZone(businessId, resourceId, transaction);
     if (!timeZone) throw new AppError(404, 'RESOURCE_NOT_FOUND', 'No encontramos la cancha en este club.');
     await lockResource(resourceId, transaction);
+    await checkReceptionBookings(businessId, transaction);
     const context = { ...calendarWindow(timeZone), resourceId, timeZone, transaction };
     requireOpenDate(date, context);
     requireFutureInterval(date, details, timeZone);
@@ -155,6 +157,7 @@ export async function changeFixedSeries(businessId: string, seriesId: string, in
     await lockResource(resourceId, transaction);
     const context = { ...calendarWindow(timeZone), resourceId, timeZone, transaction };
     const { date, scope, action, startMinute, endMinute, title } = input;
+    if (action === 'edit') await checkReceptionBookings(businessId, transaction);
     requireOpenDate(date, context);
 
     const plans = await readPlans(resourceId, context.today, transaction);

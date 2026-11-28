@@ -187,8 +187,9 @@ describe('reserva individual por club', () => {
     await reception.put(`${adminPath}/resources/${courtIds[0]}`).send(court).expect(204);
   });
 
-  it('libera las retenciones vencidas al consultar o tomar el horario y conserva el registro', async () => {
+  it('libera las retenciones vencidas, las excluye de la agenda y conserva el historial en la búsqueda', async () => {
     const date = testDate(3);
+    const agenda = () => reception.get(`${adminPath}/agenda`).query({ date }).expect(200);
     const original = (await hold(date, '20:00').expect(201)).body as Hold;
     await db.query("UPDATE occupancies SET expires_at = clock_timestamp() - interval '1 second' WHERE id = $1", {
       bind: [original.bookingId],
@@ -199,14 +200,23 @@ describe('reserva individual por club', () => {
     const replacement = (await hold(date, '20:00').expect(201)).body as Hold;
     expect(replacement.bookingId).not.toBe(original.bookingId);
     expect((await cash(original).expect(410)).body.error.code).toBe('HOLD_EXPIRED');
+    expect((await agenda()).body.bookings).toEqual([
+      expect.objectContaining({ bookingId: replacement.bookingId, bookingStatus: 'pending' }),
+    ]);
 
     await db.query("UPDATE occupancies SET expires_at = clock_timestamp() - interval '1 second' WHERE id = $1", {
       bind: [replacement.bookingId],
     });
+    expect((await agenda()).body.bookings).toEqual([]);
     await expireHolds();
-    const agenda = await reception.get(`${adminPath}/agenda`).query({ date }).expect(200);
-    expect(agenda.body.bookings).toHaveLength(2);
-    expect(agenda.body.bookings.every((booking: { bookingStatus: string }) => booking.bookingStatus === 'expired')).toBe(true);
+    expect((await agenda()).body.bookings).toEqual([]);
+
+    const search = await reception.post(`${adminPath}/bookings/search`).send({ date, bookingStatus: 'expired' }).expect(200);
+    expect(search.body.total).toBe(2);
+    expect(search.body.bookings).toEqual(expect.arrayContaining([
+      expect.objectContaining({ bookingId: original.bookingId, bookingStatus: 'expired' }),
+      expect.objectContaining({ bookingId: replacement.bookingId, bookingStatus: 'expired' }),
+    ]));
   });
 
   it('comprueba la configuración de efectivo al confirmar y permite reintentar', async () => {
