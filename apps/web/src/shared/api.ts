@@ -205,6 +205,7 @@ export async function api<T>(path: string, options: {
   body?: unknown
   token?: string
   signal?: AbortSignal
+  keepalive?: boolean
 } = {}): Promise<T> {
   const headers = new Headers({ Accept: 'application/json' })
   if (options.body !== undefined) headers.set('Content-Type', 'application/json')
@@ -215,6 +216,7 @@ export async function api<T>(path: string, options: {
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
     headers,
     signal: options.signal,
+    keepalive: options.keepalive,
     cache: 'no-store',
   })
 

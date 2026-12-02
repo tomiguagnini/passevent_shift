@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
+import { Link, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router'
 import { api, ApiError, errorMessage, publicPath, withDate } from '../../shared/api'
 import type { Availability, ConfirmedBooking, FieldErrors, Hold, OnlinePayment, Slot } from '../../shared/api'
 import { addDays, dateTab, formatDay, formatHour, formatPrice, isCalendarDate, whatsappLink } from '../../shared/format'
-import { Button, Field, focusFirstError, Notice, PageShell, useTitle } from '../../shared/ui'
+import { Button, Dialog, Field, focusFirstError, Notice, PageShell, useTitle } from '../../shared/ui'
 import { ClubPublicIntro } from './ClubPublicIntro'
 import { rememberOnlinePayment } from './OnlinePaymentStatus'
 
@@ -16,6 +16,10 @@ interface Selection {
 }
 
 const emptyContact = { name: '', phone: '', email: '' }
+
+function deleteHold(path: string, { bookingId, token }: Hold, keepalive = false) {
+  return api<void>(`${path}/holds/${bookingId}`, { method: 'DELETE', token, keepalive })
+}
 
 export function PublicBooking() {
   const { slug } = useParams()
@@ -41,10 +45,20 @@ function BookingPage({ slug }: { slug: string }) {
   const [method, setMethod] = useState<'cash' | 'mercadopago'>('cash')
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [bookingError, setBookingError] = useState('')
+  const [choosingAnother, setChoosingAnother] = useState(false)
+  const [releaseError, setReleaseError] = useState('')
   const [now, setNow] = useState(Date.now)
   const summaryTitle = useRef<HTMLHeadingElement>(null)
   const daysTitle = useRef<HTMLHeadingElement>(null)
   const pausedTitle = useRef<HTMLHeadingElement>(null)
+  const checkoutHoldId = useRef<string>(undefined)
+  const releaseDescription = useId()
+  const expiresAt = hold ? Date.parse(hold.expiresAt) : 0
+  const remaining = Math.max(0, Math.ceil((expiresAt - now) / 1000))
+  const holdActive = !paused && remaining > 0
+  const blocker = useBlocker(() => action === 'hold'
+    || (holdActive && checkoutHoldId.current !== hold?.bookingId && expiresAt > Date.now()))
+  const leaving = blocker.state === 'blocked'
 
   useTitle(paused && !confirmed ? 'Reservas no disponibles' : availability?.business.name || 'Reservar cancha')
 
@@ -76,6 +90,42 @@ function BookingPage({ slug }: { slug: string }) {
   }, [hold, confirmed])
 
   useEffect(() => {
+    if (!hold || !holdActive) return
+    const held = hold
+    let watching = true
+    const stillHeld = () => checkoutHoldId.current !== held.bookingId && expiresAt > Date.now()
+
+    function warnBeforeLeaving(event: BeforeUnloadEvent) {
+      if (!stillHeld()) return
+      event.preventDefault()
+      event.returnValue = ''
+    }
+
+    function releaseOnExit(event: PageTransitionEvent) {
+      if (!stillHeld()) return
+      void deleteHold(path, held, true).then(() => {
+        if (!event.persisted || !watching) return
+        setHold(undefined)
+        setSelection(undefined)
+        setFieldErrors({})
+        setChoosingAnother(false)
+        setReleaseError('')
+        setRefresh((value) => value + 1)
+      }).catch(() => {
+        // The server deadline releases the hold if the browser cannot deliver the request.
+      })
+    }
+
+    window.addEventListener('beforeunload', warnBeforeLeaving)
+    window.addEventListener('pagehide', releaseOnExit)
+    return () => {
+      watching = false
+      window.removeEventListener('beforeunload', warnBeforeLeaving)
+      window.removeEventListener('pagehide', releaseOnExit)
+    }
+  }, [hold, holdActive, expiresAt, path])
+
+  useEffect(() => {
     if (hold || confirmed) summaryTitle.current?.focus()
   }, [hold, confirmed])
 
@@ -85,7 +135,6 @@ function BookingPage({ slug }: { slug: string }) {
 
   const timeZone = availability?.business.timeZone ?? 'America/Argentina/Buenos_Aires'
   const whatsapp = whatsappLink(availability?.business.whatsapp)
-  const remaining = hold ? Math.max(0, Math.ceil((Date.parse(hold.expiresAt) - now) / 1000)) : 0
   const countdown = `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`
 
   async function takeSlot(choice: Selection) {
@@ -144,8 +193,12 @@ function BookingPage({ slug }: { slug: string }) {
           method: 'POST', token: hold.token, body: customer,
         })
         const remembered = rememberOnlinePayment(result.path)
+        checkoutHoldId.current = hold.bookingId
         if (result.checkoutUrl && remembered) window.location.assign(result.checkoutUrl)
         else void navigate(result.path)
+        setHold(undefined)
+        setSelection(undefined)
+        setRefresh((value) => value + 1)
         return
       }
       const result = await api<ConfirmedBooking>(checkoutPath, {
@@ -158,6 +211,7 @@ function BookingPage({ slug }: { slug: string }) {
       setContact(emptyContact)
       setRefresh((value) => value + 1)
     } catch (error) {
+      checkoutHoldId.current = undefined
       setBookingError(errorMessage(error))
       if (error instanceof ApiError && error.fieldErrors) {
         setFieldErrors(error.fieldErrors)
@@ -179,21 +233,37 @@ function BookingPage({ slug }: { slug: string }) {
   }
 
   async function releaseHold() {
-    if (!hold || action) return
+    if (action) return
+    if (blocker.state === 'blocked' && (!holdActive || expiresAt <= Date.now())) {
+      blocker.proceed()
+      return
+    }
+    if (!hold) return
     setAction('release')
     setBookingError('')
+    setReleaseError('')
     try {
-      await api(`${path}/holds/${hold.bookingId}`, { method: 'DELETE', token: hold.token })
+      await deleteHold(path, hold)
       setHold(undefined)
       setSelection(undefined)
       setFieldErrors({})
+      setChoosingAnother(false)
       setRefresh((value) => value + 1)
-      daysTitle.current?.focus()
+      if (blocker.state === 'blocked') blocker.proceed()
+      else window.requestAnimationFrame(() => daysTitle.current?.focus())
     } catch (error) {
-      setBookingError(errorMessage(error))
+      if (leaving || choosingAnother) setReleaseError(errorMessage(error))
+      else setBookingError(errorMessage(error))
     } finally {
       setAction(undefined)
     }
+  }
+
+  function stayOnBooking() {
+    if (action === 'release') return
+    if (blocker.state === 'blocked') blocker.reset()
+    setChoosingAnother(false)
+    setReleaseError('')
   }
 
   function chooseDate(next: string) {
@@ -222,6 +292,35 @@ function BookingPage({ slug }: { slug: string }) {
   const business = availability?.business
   const reservation = confirmed ?? hold
   const summarySlot = reservation ?? selection?.slot
+  let releaseMessage = ''
+  if (action === 'hold') releaseMessage = 'Estamos guardando el horario. Esperá un momento.'
+  else if (action === 'confirm') releaseMessage = 'Estamos procesando tu reserva. Esperá un momento.'
+  else if (holdActive) releaseMessage = 'Si liberás el turno, el horario queda disponible para otras personas.'
+  else if (confirmed) releaseMessage = 'Tu turno ya está confirmado.'
+  else if (hold && !paused) releaseMessage = 'Se venció el tiempo para confirmar el turno.'
+
+  let releaseLabel = 'Elegir otro horario'
+  if (leaving) releaseLabel = holdActive ? 'Liberar y salir' : 'Salir'
+  const releaseDialog = (leaving || choosingAnother) && (
+    <Dialog title={leaving ? '¿Salir de la reserva?' : '¿Liberar este horario?'}
+      describedBy={releaseMessage ? releaseDescription : undefined} onDismiss={stayOnBooking}>
+      <div className="form-stack">
+        {releaseMessage && <p id={releaseDescription}>{releaseMessage}</p>}
+        {selection && summarySlot && <p>
+          {selection.resourceName} · {formatDay(selection.date)} · {formatHour(summarySlot.startsAt, timeZone)}
+        </p>}
+        {releaseError && <Notice tone="error">{releaseError}</Notice>}
+        <div className="inline-actions">
+          <Button variant="secondary" disabled={action === 'release'} data-initial-focus
+            onClick={stayOnBooking}>Quedarme</Button>
+          <Button variant={holdActive ? 'danger' : 'secondary'} busy={action === 'release'}
+            disabled={Boolean(action)} onClick={() => void releaseHold()}>
+            {releaseLabel}
+          </Button>
+        </div>
+      </div>
+    </Dialog>
+  )
 
   if (paused && !confirmed) return (
     <PageShell>
@@ -236,6 +335,7 @@ function BookingPage({ slug }: { slug: string }) {
           </div>
         </section>
       </main>
+      {releaseDialog}
     </PageShell>
   )
 
@@ -368,7 +468,10 @@ function BookingPage({ slug }: { slug: string }) {
                       {method === 'mercadopago' ? 'Pagar con Mercado Pago' : 'Confirmar en efectivo'}
                     </Button>
                     <Button variant="plain" busy={action === 'release'} disabled={Boolean(action)}
-                      onClick={() => void releaseHold()}>Elegir otro horario</Button>
+                      onClick={() => {
+                        if (holdActive) setChoosingAnother(true)
+                        else void releaseHold()
+                      }}>Elegir otro horario</Button>
                   </form>
                 </>
               )}
@@ -388,6 +491,7 @@ function BookingPage({ slug }: { slug: string }) {
           </div>
         )}
       </main>
+      {releaseDialog}
     </PageShell>
   )
 }
